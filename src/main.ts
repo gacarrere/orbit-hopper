@@ -27,6 +27,14 @@ const game = new Game();
 const renderer = new Renderer(canvas);
 let best = loadBest();
 
+// Point d'accès pour les tests de bout en bout (Playwright) : seulement avec ?e2e dans l'URL.
+declare global {
+  interface Window {
+    __orbitHopper?: Game;
+  }
+}
+if (new URLSearchParams(location.search).has('e2e')) window.__orbitHopper = game;
+
 canvas.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   game.action();

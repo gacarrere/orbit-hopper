@@ -6,3 +6,5 @@ coverage/
 .env
 .env.*
 core.*
+playwright-report/
+test-results/
