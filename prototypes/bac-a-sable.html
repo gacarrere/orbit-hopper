@@ -36,8 +36,9 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
     <div class="note" style="margin-bottom:6px">Ce que fait « tenir »</div>
     <div class="seg"><button id="a-otr" aria-pressed="true">Orbite + treuil</button><button id="a-orb" aria-pressed="false">Orbite imposée</button><button id="a-grav" aria-pressed="false">Gravité ×k</button><button id="a-corde" aria-pressed="false">Corde</button></div>
   </div>
-  <label id="l-demi"><span class="row"><span>Le treuil divise la corde par 2 toutes les</span><span id="v-demi"></span></span><input id="s-demi" type="range" min="0.3" max="2" step="0.1"></label>
-  <label id="l-serre"><span class="row"><span>Orbite la plus serrée</span><span id="v-serre"></span></span><input id="s-serre" type="range" min="1.3" max="5" step="0.1"></label>
+  <label id="l-demi"><span class="row"><span>Le treuil divise l'écart par 2 toutes les</span><span id="v-demi"></span></span><input id="s-demi" type="range" min="0.3" max="2" step="0.1"></label>
+  <label id="l-tire"><span class="row"><span>Vitesse max de la corde</span><span id="v-tire"></span></span><input id="s-tire" type="range" min="50" max="600" step="10"></label>
+  <label id="l-serre"><span class="row"><span>Orbite de croisière</span><span id="v-serre"></span></span><input id="s-serre" type="range" min="1.5" max="6" step="0.1"></label>
   <div id="l-taille">
     <div class="note" style="margin-bottom:6px">Taille de l'orbite</div>
     <div class="seg"><button id="t-dist" aria-pressed="true">Distance actuelle</button><button id="t-vit" aria-pressed="false">Vitesse d'arrivée</button></div>
@@ -60,7 +61,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 <script>
 // <physique> : aucune dépendance au DOM, testé par bac-a-sable-banc.mjs
 const PHYS = { T: 3, portee1: 5, portee2: 9, dt: 1 / 480, rJoueur: 3 };
-const CFG_DEF = { action: 'treuil', monde: 'aere', demi: 0.8, serre: 1.6, k: 2.5, taille: 'distance', marge: 0.15, treuil: 120, choc: 'rebond' };
+const CFG_DEF = { action: 'treuil', monde: 'aere', demi: 0.5, croisiere: 3, tire: 200, k: 2.5, taille: 'distance', marge: 0.15, treuil: 120, choc: 'rebond' };
 
 // Densité constante : une orbite circulaire à 3 rayons dure T secondes, quelle que soit la planète.
 function masse(R) { return (4 * Math.PI ** 2 * (3 * R) ** 3) / PHYS.T ** 2; }
@@ -145,9 +146,10 @@ function facteur(m, p) { return m.prise && m.prise.mode !== 'corde' && !m.prise.
 // dans le sens de rotation actuel : un cercle si l'on arrive perpendiculairement, une ellipse si
 // l'on arrive en biais. Son point le plus bas reste au-dessus de la surface. Tant qu'on tient,
 // on suit exactement cette orbite (solution analytique, aucune dérive).
-// Orbite + treuil : même forme, mais l'orbite garde la vitesse actuelle (aucun saut à l'appui) et,
-// tant qu'on tient, la corde se raccourcit (de moitié toutes les « demi » secondes) jusqu'à une orbite
-// minimale. Le moment cinétique se conserve : la vitesse augmente comme 1 / taille de l'orbite.
+// Orbite + treuil : même forme, mais l'orbite garde d'abord la vitesse actuelle (aucun saut à l'appui).
+// Tant qu'on tient, la corde amène l'orbite à la taille de croisière de la planète (l'écart est divisé
+// par deux toutes les « demi » secondes) et la vitesse passe progressivement à celle de cette orbite,
+// fixée par l'attraction k·μ de la planète. Ensuite l'orbite ne change plus.
 function orbiteImposee(m, p) {
   const j = m.joueur, treuil = m.cfg.action === 'treuil';
   const dx = j.x - p.x, dy = j.y - p.y, r = Math.hypot(dx, dy), ux = dx / r, uy = dy / r;
@@ -163,7 +165,8 @@ function orbiteImposee(m, p) {
   // Forme : l'aplatissement vient de l'angle d'arrivée, borné pour passer par r sans toucher la surface.
   const cosIn = v0 > 1e-9 ? Math.abs(vt0) / v0 : 1;
   let e = Math.sqrt(Math.max(0, 1 - (r * vEff * cosIn) ** 2 / (K * a)));
-  e = Math.min(Math.max(e, Math.abs(1 - r / a)), 1 - rmin / a);
+  const aCible = Math.max(m.cfg.croisiere * p.R, rmin * 1.05);
+  e = Math.min(Math.max(e, Math.abs(1 - r / a)), 1 - rmin / (treuil ? Math.min(a, aCible) : a));
   const v = Math.sqrt(K * (2 / r - 1 / a)), h = Math.sqrt(K * a * (1 - e * e));
   const vt = Math.min(v, h / r), vr = Math.sqrt(Math.max(0, v * v - vt * vt));
   // Repère où l'on tourne dans le sens trigonométrique (y retourné si besoin).
@@ -174,8 +177,7 @@ function orbiteImposee(m, p) {
   const w = e > 1e-6 ? Math.atan2(ey, ex) : Math.atan2(Y, X);
   const nu = Math.atan2(Y, X) - w;
   const E = 2 * Math.atan2(Math.sqrt(1 - e) * Math.sin(nu / 2), Math.sqrt(1 + e) * Math.cos(nu / 2));
-  const aMin = treuil ? Math.min(a, Math.max(rmin / (1 - e), m.cfg.serre * p.R)) : a;
-  return { mode: 'orbite', treuil, p, a, a0: a, aMin, adot: 0, e, w, sens, K, h, M: E - e * Math.sin(E), n: Math.sqrt(K / a ** 3), v0, rmin };
+  return { mode: 'orbite', treuil, p, a, a0: a, aCible, K0: K, Kc: m.cfg.k * p.mu, reste: 1, adot: 0, e, w, sens, K, h, M: E - e * Math.sin(E), n: Math.sqrt(K / a ** 3), v0, rmin };
 }
 
 function pointOrbite(o, E) {
@@ -207,13 +209,22 @@ function suivreOrbite(m) {
   j.vx += (o.adot / o.a) * (j.x - o.p.x); j.vy += (o.adot / o.a) * (j.y - o.p.y);
 }
 
-// Le treuil raccourcit l'orbite en gardant sa forme ; h constant, donc K = h² / (a(1 − e²)).
+// Le treuil amène l'orbite à sa taille de croisière en gardant sa forme ; l'attraction passe de
+// celle de l'arrivée (K0) à celle de la planète (Kc) au même rythme.
+// La corde se déplace au plus à « tire » px/s, et ralentit en approchant (écart ÷2 toutes les « demi » s).
 function rembobiner(m, dt) {
   const o = m.prise;
-  if (!o.treuil || o.a <= o.aMin) { o.adot = 0; return; }
-  const aN = Math.max(o.aMin, o.a * Math.pow(2, -dt / m.cfg.demi));
+  if (!o.treuil || o.reste === 0) { o.adot = 0; return; }
+  const ecart0 = o.a0 - o.aCible, ecart = o.a - o.aCible;
+  const vitesseCorde = Math.min((Math.abs(ecart) * Math.LN2) / m.cfg.demi, m.cfg.tire);
+  let ecartN = Math.sign(ecart) * Math.max(0, Math.abs(ecart) - vitesseCorde * dt);
+  if (Math.abs(ecartN) < 0.5) ecartN = 0;
+  // Part du chemin qui reste à faire : selon la corde, ou selon le temps si l'on est déjà à la bonne distance.
+  o.reste = ecart0 !== 0 ? ecartN / ecart0 : o.reste * Math.pow(2, -dt / m.cfg.demi);
+  if (ecart0 !== 0 ? ecartN === 0 : o.reste < 2e-3) { o.reste = 0; ecartN = 0; }
+  const aN = o.aCible + ecartN;
   o.adot = (aN - o.a) / dt; o.a = aN;
-  o.K = (o.h * o.h) / (o.a * (1 - o.e * o.e)); o.n = Math.sqrt(o.K / o.a ** 3);
+  o.K = o.Kc + (o.K0 - o.Kc) * o.reste; o.n = Math.sqrt(o.K / o.a ** 3);
 }
 
 function acceleration(m, x, y) {
@@ -353,7 +364,7 @@ function prediction(m, duree = 1.6, dt = PHYS.dt) {
 const $ = (id) => document.getElementById(id);
 const cv = $('cv'), ctx = cv.getContext('2d');
 let cfg = { ...CFG_DEF };
-try { Object.assign(cfg, JSON.parse(localStorage.getItem('orbite-bac-cfg2') || '{}')); } catch {}
+try { Object.assign(cfg, JSON.parse(localStorage.getItem('orbite-bac-cfg3') || '{}')); } catch {}
 let monde = creerMonde(1, cfg), voirPred = true, tenir = false, trace = [], dernier = null;
 const ciel = (() => { const r = rngGraine(7), s = []; for (let i = 0; i < 260; i++) s.push({ x: r() * 4000 - 2000, y: r() * 4000 - 2000, z: 0.15 + r() * 0.5, a: 0.25 + r() * 0.5 }); return s; })();
 
@@ -368,7 +379,7 @@ addEventListener('resize', redim); redim();
 const fmt = (v) => (Number.isFinite(v) ? Math.round(v) : '—');
 function texteLacher(i) {
   if (i.mode === 'treuil') {
-    return `Corde rembobinée de ${fmt(i.a0)} à ${fmt(i.a)} px (orbite ÷${(i.a0 / i.a).toFixed(1).replace('.', ',')}) : ${fmt(i.v0)} → ${fmt(i.v)} px/s. `
+    return `Corde de ${fmt(i.a0)} à ${fmt(i.a)} px : ${fmt(i.v0)} → ${fmt(i.v)} px/s. `
       + (Number.isFinite(i.sortie) ? `Hors de l'attraction : ${fmt(i.sortie)} px/s.` : `Encore captif de la planète.`);
   }
   if (i.mode === 'orbite') {
@@ -402,30 +413,31 @@ function syncReglages() {
   $('a-orb').setAttribute('aria-pressed', String(cfg.action === 'orbite'));
   $('m-aere').setAttribute('aria-pressed', String(cfg.monde === 'aere'));
   $('m-dense').setAttribute('aria-pressed', String(cfg.monde === 'dense'));
-  $('l-demi').hidden = $('l-serre').hidden = cfg.action !== 'treuil';
+  $('l-demi').hidden = $('l-serre').hidden = $('l-tire').hidden = cfg.action !== 'treuil';
+  $('s-tire').value = cfg.tire; $('v-tire').textContent = cfg.tire + ' px/s';
   $('s-demi').value = cfg.demi; $('v-demi').textContent = String(cfg.demi).replace('.', ',') + ' s';
-  $('s-serre').value = cfg.serre; $('v-serre').textContent = String(cfg.serre).replace('.', ',') + ' rayons';
+  $('s-serre').value = cfg.croisiere; $('v-serre').textContent = String(cfg.croisiere).replace('.', ',') + ' rayons';
   $('a-grav').setAttribute('aria-pressed', String(cfg.action === 'gravite'));
   $('t-dist').setAttribute('aria-pressed', String(cfg.taille === 'distance'));
   $('t-vit').setAttribute('aria-pressed', String(cfg.taille === 'vitesse'));
   $('l-taille').hidden = cfg.action !== 'orbite';
-  $('t-k').textContent = cfg.action === 'orbite' ? "Attraction de l'orbite" : 'Gravité de la planète tenue';
+  $('t-k').textContent = cfg.action === 'gravite' ? 'Gravité de la planète tenue' : "Attraction de l'orbite (vitesse de croisière)";
   $('a-corde').setAttribute('aria-pressed', String(cfg.action === 'corde'));
   $('c-reb').setAttribute('aria-pressed', String(cfg.choc === 'rebond'));
   $('c-gli').setAttribute('aria-pressed', String(cfg.choc === 'glisse'));
-  $('l-k').hidden = cfg.action === 'corde' || cfg.action === 'treuil'; $('l-tr').hidden = cfg.action !== 'corde';
+  $('l-k').hidden = cfg.action === 'corde'; $('l-tr').hidden = cfg.action !== 'corde';
   $('s-k').value = cfg.k; $('v-k').textContent = '×' + String(cfg.k).replace('.', ',');
   $('s-tr').value = cfg.treuil; $('v-tr').textContent = cfg.treuil + ' px/s';
   $('explic').textContent = cfg.action === 'treuil'
-    ? `En tenant, une corde accroche la planète la plus proche, à n'importe quelle distance, et on se place sur une orbite qui passe par sa position : ronde si l'on arrive perpendiculairement, ovale si l'on arrive en biais. La vitesse ne change pas à l'appui. Ensuite le treuil raccourcit la corde : l'orbite rétrécit en gardant sa forme et, comme une patineuse qui ramène les bras, on accélère (corde 2 fois plus courte, vitesse 2 fois plus grande).`
+    ? `En tenant, une corde accroche la planète la plus proche, à n'importe quelle distance, et on se place sur une orbite qui passe par sa position : ronde si l'on arrive perpendiculairement, ovale si l'on arrive en biais. La vitesse ne change pas à l'appui. Ensuite la corde amène en douceur l'orbite à ${String(cfg.croisiere).replace('.', ',')} rayons de la planète, et la vitesse passe à celle de cette orbite (plus vite si l'on arrivait lentement, moins vite si l'on arrivait trop vite). Puis l'orbite ne bouge plus. Sa vitesse dépasse toujours celle qu'il faut pour s'échapper : un lâcher fait toujours repartir.`
     : cfg.action === 'orbite'
     ? `En tenant, on se place sur une orbite qui passe par sa position : un cercle si l'on arrive perpendiculairement à la planète, une ellipse si l'on arrive en biais (jamais sous la surface). On la suit exactement jusqu'au lâcher. ${cfg.taille === 'distance' ? "Sa taille vient de la distance à la planète." : "Sa taille vient de la vitesse d'arrivée : plus on arrive vite, plus elle est grande."} Elle tourne comme si la planète attirait ${String(cfg.k).replace('.', ',')} fois plus fort.`
     : cfg.action === 'gravite'
     ? `En tenant, la planète attire ${String(cfg.k).replace('.', ',')} fois plus fort. On tombe dans un puits plus profond que celui dont on ressort : plus on lâche près de la surface, plus on garde de vitesse.`
     : `En tenant, une corde s'attache à la planète et le treuil la raccourcit. Comme une patineuse qui ramène les bras, on tourne plus vite quand la corde raccourcit : vitesse × (longueur de départ / longueur finale).`;
-  $('mode').textContent = cfg.action === 'treuil' ? `Tenir : orbite + treuil (÷2 en ${String(cfg.demi).replace('.', ',')} s), monde ${cfg.monde === 'aere' ? 'aéré' : 'dense'}` : cfg.action === 'orbite' ? `Tenir : orbite imposée (${cfg.taille === 'distance' ? 'distance' : 'vitesse'}), ×${String(cfg.k).replace('.', ',')}` : cfg.action === 'gravite' ? `Tenir : gravité ×${String(cfg.k).replace('.', ',')}` : `Tenir : corde, treuil ${cfg.treuil} px/s`;
+  $('mode').textContent = cfg.action === 'treuil' ? `Tenir : orbite + treuil, croisière ${String(cfg.croisiere).replace('.', ',')} rayons, monde ${cfg.monde === 'aere' ? 'aéré' : 'dense'}` : cfg.action === 'orbite' ? `Tenir : orbite imposée (${cfg.taille === 'distance' ? 'distance' : 'vitesse'}), ×${String(cfg.k).replace('.', ',')}` : cfg.action === 'gravite' ? `Tenir : gravité ×${String(cfg.k).replace('.', ',')}` : `Tenir : corde, treuil ${cfg.treuil} px/s`;
   Object.assign(monde.cfg, cfg);
-  try { localStorage.setItem('orbite-bac-cfg2', JSON.stringify(cfg)); } catch {}
+  try { localStorage.setItem('orbite-bac-cfg3', JSON.stringify(cfg)); } catch {}
 }
 const choisir = (cle, val) => () => { if (monde.prise) { lacher(monde); tenir = false; } cfg[cle] = val; syncReglages(); };
 $('a-otr').addEventListener('click', choisir('action', 'treuil'));
@@ -434,7 +446,8 @@ const changerMonde = (val) => () => { tenir = false; cfg.monde = val; syncReglag
 $('m-aere').addEventListener('click', changerMonde('aere'));
 $('m-dense').addEventListener('click', changerMonde('dense'));
 $('s-demi').addEventListener('input', (e) => { cfg.demi = +e.target.value; syncReglages(); });
-$('s-serre').addEventListener('input', (e) => { cfg.serre = +e.target.value; syncReglages(); });
+$('s-tire').addEventListener('input', (e) => { cfg.tire = +e.target.value; syncReglages(); });
+$('s-serre').addEventListener('input', (e) => { cfg.croisiere = +e.target.value; syncReglages(); });
 $('t-dist').addEventListener('click', choisir('taille', 'distance'));
 $('t-vit').addEventListener('click', choisir('taille', 'vitesse'));
 $('a-grav').addEventListener('click', choisir('action', 'gravite'));

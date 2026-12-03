@@ -219,7 +219,15 @@ Tout se lance avec `node <fichier>` (Node 20+), sans dépendance.
 - Gain selon la distance d'accroche (arrivée perpendiculaire à 150 px/s) : 3 rayons ×1,9 mais reste captif ; 5 rayons ×3,1, sortie 343 px/s ; 8 rayons ×5, sortie 679 px/s, 2,5 tours/s ; 20 rayons ×12,5, sortie 1 848 px/s, 6,2 tours/s.
 - Problèmes mesurés : depuis l'orbite de départ, on ressort plus lent qu'on est arrivé (32 à 150 px/s contre 188), car l'orbite ignore la gravité réelle et le lâcher se fait au fond du puits. Les ovales s'arrêtent vite de rétrécir. Dans le monde aéré, seulement 15 % des sauts depuis le départ atteignent une planète, et 70 % passent plus d'1 s hors de toute gravité (on peut se raccrocher, mais de loin).
 
-**À juger en jouant** : la sensation de la corde qui ramène et accélère, et s'il faut garder le monde aéré.
+**Ton retour** : « j'aime bien, mais BEAUCOUP TROP de vitesse et les orbites changent trop vite ; j'aime l'idée d'orbites un peu fixes ».
+
+**Orbite + treuil, version « orbite de croisière »** (remplace la précédente) :
+- Piège évité : arrêter simplement la corde plus loin rendait les planètes impossibles à quitter (depuis le départ, 188 px/s alors qu'il en faut environ 266 pour s'échapper).
+- Chaque planète a une orbite de croisière (3 rayons, réglable) et une vitesse de croisière fixée par son attraction ×k (k = 2,5), toujours supérieure à la vitesse d'échappement : un lâcher fait toujours repartir.
+- À l'appui, rien ne saute. En tenant, la corde amène l'orbite à la taille de croisière (au plus 200 px/s, puis en ralentissant), et la vitesse passe progressivement à celle de croisière. Ensuite l'orbite ne bouge plus.
+- Mesures : environ 0,5 tour/s sur toutes les planètes (contre jusqu'à 6,2) ; vitesse de croisière 179 px/s (petites planètes), 298 (moyennes), 475 (grosses) ; sortie 132 à 402 px/s. Banc 20/20.
+
+**À juger en jouant** : est-ce que les orbites fixes et la vitesse sont au bon niveau, et faut-il garder le monde aéré (42 % des sauts depuis le départ atteignent une planète, contre 96 % en dense) ?
 
 ## 9. Ce qui reste à faire
 
