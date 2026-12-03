@@ -124,17 +124,37 @@ for (const choc of ['rebond', 'glisse']) {
   const res = [];
   let pireHors = 0;
   for (const seed of [1, 2, 3]) {
-    const m = P.creerMonde(seed); let hors = 0, n = 0;
+    const m = P.creerMonde(seed, { monde: 'dense' }); let hors = 0, n = 0;
     for (let x = -P.MONDE.rayon + 200; x <= P.MONDE.rayon - 200; x += 40) for (let y = -P.MONDE.rayon + 200; y <= P.MONDE.rayon - 200; y += 40) {
       if (Math.hypot(x, y) > P.MONDE.rayon - 200) continue; n++;
       m.joueur.x = x; m.joueur.y = y; if (!P.aPortee(m)) hors++;
     }
     pireHors = Math.max(pireHors, hors / n); res.push(`${m.planetes.length} planètes, ${(100 * hors / n).toFixed(1).replace('.', ',')} % hors de portée`);
   }
-  note(pireHors < 0.01, 'Monde : zones hors de portée de toute gravité (3 mondes)', res.join(' ; '));
+  note(pireHors < 0.01, 'Monde dense : zones hors de portée de toute gravité (3 mondes)', res.join(' ; '));
 }
 
-// 9. Départ stable dans 100 mondes : sans rien faire, on reste sur l'orbite de départ 60 s
+// 9. Orbite + treuil : vitesse inchangée à l'appui, moment cinétique conservé pendant le rembobinage,
+//    jamais sous la surface, la corde s'arrête à l'orbite la plus serrée
+{
+  let saut = 0, dh = 0, sous = 0, arret = 0, n = 0;
+  for (let i = 0; i < 400; i++) {
+    const m = seule({ action: 'treuil' }); const p = m.planetes[0];
+    const ang = (i / 400) * 2 * Math.PI, d = (1.3 + (i % 13) * 1.5) * p.R, v = 60 + (i % 11) * 50, dir = ((i * 37) % 360) * Math.PI / 180;
+    m.joueur.x = Math.cos(ang) * d; m.joueur.y = Math.sin(ang) * d; m.joueur.vx = Math.cos(dir) * v; m.joueur.vy = Math.sin(dir) * v;
+    const v0 = P.vitesse(m), x0 = m.joueur.x, y0 = m.joueur.y;
+    P.appuyer(m); const o = m.prise; n++;
+    saut = Math.max(saut, Math.abs(P.vitesse(m) - Math.max(v0, 60)) / Math.max(v0, 60), Math.hypot(m.joueur.x - x0, m.joueur.y - y0));
+    const h = () => Math.abs(m.joueur.x * m.joueur.vy - m.joueur.y * m.joueur.vx), h0 = h();
+    for (let t = 0; t < 8; t += DT) { P.pas(m); if (!m.prise) break; dh = Math.max(dh, Math.abs(h() / h0 - 1)); if (P.distance(m, p) < o.rmin * (1 - 1e-9)) sous++; }
+    if (Math.abs(o.a - o.aMin) > 1e-6) arret++;
+  }
+  note(saut < 1e-9, `Orbite + treuil, ${n} appuis : ni la position ni la vitesse ne sautent`, `écart max ${saut.toExponential(1)}`);
+  note(dh < 1e-9, 'Orbite + treuil : moment cinétique conservé pendant le rembobinage', `écart ${dh.toExponential(1)}`);
+  note(sous === 0 && arret === 0, 'Orbite + treuil : jamais sous la surface, arrêt à l\'orbite la plus serrée', `${sous} sous la surface, ${arret} non arrêtés en 8 s`);
+}
+
+// 10. Départ stable dans 100 mondes : sans rien faire, on reste sur l'orbite de départ 60 s
 {
   let stables = 0;
   for (let s = 1; s <= 100; s++) {
@@ -154,11 +174,13 @@ function plongee(cfg, d) {
   return { lache: info.v, apres2: P.vitesse(m), sortie: info.sortie, chocs: m.chocs };
 }
 const modes = [
-  ['Orbite imposée ×2,5 (distance)', { action: 'orbite', k: 2.5, taille: 'distance' }],
-  ['Orbite imposée ×2,5 (vitesse)', { action: 'orbite', k: 2.5, taille: 'vitesse' }],
-  ['Gravité ×2,5, rebond', { action: 'gravite', k: 2.5, choc: 'rebond' }],
-  ['Gravité ×2,5, glissade', { action: 'gravite', k: 2.5, choc: 'glisse' }],
-  ['Corde, treuil 120, rebond', { action: 'corde', treuil: 120, choc: 'rebond' }],
+  ['Orbite + treuil (aéré)', { action: 'treuil', monde: 'aere' }],
+  ['Orbite + treuil (dense)', { action: 'treuil', monde: 'dense' }],
+  ['Orbite imposée ×2,5 (distance)', { action: 'orbite', k: 2.5, taille: 'distance', monde: 'dense' }],
+  ['Orbite imposée ×2,5 (vitesse)', { action: 'orbite', k: 2.5, taille: 'vitesse', monde: 'dense' }],
+  ['Gravité ×2,5, rebond', { action: 'gravite', k: 2.5, choc: 'rebond', monde: 'dense' }],
+  ['Gravité ×2,5, glissade', { action: 'gravite', k: 2.5, choc: 'glisse', monde: 'dense' }],
+  ['Corde, treuil 120, rebond', { action: 'corde', treuil: 120, choc: 'rebond', monde: 'dense' }],
 ];
 for (const [nom, cfg] of modes) {
   const res = [];
@@ -193,7 +215,7 @@ for (const [nom, cfg] of modes) {
 // appui à un moment au hasard de l'approche. Que devient-on dans les 4 s qui suivent ?
 lignes.push('', '— Capture (300 survols visant entre 1,5 et 4 rayons du centre, appui au hasard pendant l\'approche) —');
 for (const [nom, cfg] of [['Sans appuyer', null], ...modes, ['Corde, treuil 30', { action: 'corde', treuil: 30 }]]) {
-  const rails = cfg && cfg.action === 'orbite';
+  const rails = cfg && (cfg.action === 'orbite' || cfg.action === 'treuil');
   const compte = rails ? { 'écrasé avant l\'appui': 0, 'orbite ronde (e < 0,3)': 0, 'orbite ovale': 0 } : { 'écrasé': 0, 'reparti': 0, 'orbite allongée': 0, 'orbite propre': 0 };
   let n = 0, apo = [];
   for (let i = 0; i < 300; i++) {
@@ -221,14 +243,27 @@ for (const [nom, cfg] of [['Sans appuyer', null], ...modes, ['Corde, treuil 30',
 
 // Dérive : après un lâcher depuis le départ, combien de temps passe-t-on hors de portée de toute gravité ?
 lignes.push('', '— Dérive (lâchers depuis le départ, orbite imposée, 6 s de vol libre) —');
-for (const taille of ['distance', 'vitesse']) {
+for (const [nom, cfg] of [['Orbite + treuil (aéré)', { action: 'treuil', monde: 'aere' }], ['Orbite + treuil (dense)', { action: 'treuil', monde: 'dense' }], ['Orbite imposée (dense)', { action: 'orbite', monde: 'dense' }]]) {
   let perdus = 0, tot = 0;
   for (let att = 0; att < 3; att += 0.1) for (let ten = 0.05; ten <= 1.5; ten += 0.1) {
-    const m = P.creerMonde(1, { action: 'orbite', taille }); run(m, att); P.appuyer(m); run(m, ten); P.lacher(m); tot++;
+    const m = P.creerMonde(1, cfg); run(m, att); P.appuyer(m); run(m, ten); P.lacher(m); tot++;
     let dehors = 0; for (let t = 0; t < 6; t += DT) { P.pas(m); if (!P.aPortee(m)) dehors += DT; }
     if (dehors > 1) perdus++;
   }
-  lignes.push(`Orbite imposée (${taille})`.padEnd(32) + ` ${Math.round(100 * perdus / tot)} % des lâchers passent plus d'1 s hors de portée de toute gravité`);
+  lignes.push(nom.padEnd(32) + ` ${Math.round(100 * perdus / tot)} % des lâchers passent plus d'1 s hors de portée de toute gravité`);
+}
+
+lignes.push('', '— Treuil : gain et vitesse de rotation selon la distance d\'accroche (arrivée perpendiculaire, 150 px/s) —');
+{
+  const res = [];
+  for (const d of [3, 5, 8, 12, 20]) {
+    const m = seule({ action: 'treuil' }); const p = m.planetes[0];
+    m.joueur.x = 0; m.joueur.y = -d * p.R; m.joueur.vx = 150; m.joueur.vy = 0;
+    P.appuyer(m); let t = 0; while (m.prise.a > m.prise.aMin && t < 10) { P.pas(m); t += DT; }
+    const tours = P.vitesse(m) / P.distance(m, p) / (2 * Math.PI), info = P.lacher(m);
+    res.push(`${d} rayons : ×${(info.v / 150).toFixed(1).replace('.', ',')} en ${t.toFixed(1).replace('.', ',')} s, ${tours.toFixed(1).replace('.', ',')} tour/s, sortie ${Number.isFinite(info.sortie) ? Math.round(info.sortie) : 'captif'} px/s`);
+  }
+  lignes.push(res.join(' | '));
 }
 
 console.log(lignes.join('\n'));
