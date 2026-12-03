@@ -40,6 +40,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
     <div class="note" style="margin-bottom:6px">Taille de l'orbite</div>
     <div class="seg"><button id="t-dist" aria-pressed="true">Distance actuelle</button><button id="t-vit" aria-pressed="false">Vitesse d'arrivée</button></div>
   </div>
+  <label><span class="row"><span>Portée de l'accroche</span><span id="v-portee"></span></span><input id="s-portee" type="range" min="9" max="30" step="1"></label>
   <label id="l-k"><span class="row"><span id="t-k">Gravité de la planète tenue</span><span id="v-k"></span></span><input id="s-k" type="range" min="1.2" max="5" step="0.1"></label>
   <label id="l-tr" hidden><span class="row"><span>Vitesse du treuil</span><span id="v-tr"></span></span><input id="s-tr" type="range" min="30" max="300" step="10"></label>
   <div>
@@ -54,7 +55,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 <script>
 // <physique> : aucune dépendance au DOM, testé par bac-a-sable-banc.mjs
 const PHYS = { T: 3, portee1: 5, portee2: 9, dt: 1 / 480, rJoueur: 3 };
-const CFG_DEF = { action: 'orbite', k: 2.5, taille: 'distance', marge: 0.15, treuil: 120, choc: 'rebond' };
+const CFG_DEF = { action: 'orbite', portee: 20, k: 2.5, taille: 'distance', marge: 0.15, treuil: 120, choc: 'rebond' };
 
 // Densité constante : une orbite circulaire à 3 rayons dure T secondes, quelle que soit la planète.
 function masse(R) { return (4 * Math.PI ** 2 * (3 * R) ** 3) / PHYS.T ** 2; }
@@ -238,12 +239,13 @@ function pas(m, dt = PHYS.dt) {
 function distance(m, p) { return Math.hypot(m.joueur.x - p.x, m.joueur.y - p.y); }
 function vitesse(m) { return Math.hypot(m.joueur.vx, m.joueur.vy); }
 
-// Planète dont la surface est la plus proche, parmi celles dont la gravité nous atteint.
+// Planète dont la surface est la plus proche, parmi celles que la corde atteint (« portee » rayons ;
+// la gravité, elle, porte toujours à 9 rayons).
 function planeteProche(m) {
   let best = null, bd = Infinity;
   for (const p of m.planetes) {
     const r = distance(m, p);
-    if (r / p.R >= PHYS.portee2) continue;
+    if (r / p.R >= m.cfg.portee) continue;
     if (r - p.R < bd) { bd = r - p.R; best = p; }
   }
   return best;
@@ -354,6 +356,7 @@ function syncReglages() {
   $('c-reb').setAttribute('aria-pressed', String(cfg.choc === 'rebond'));
   $('c-gli').setAttribute('aria-pressed', String(cfg.choc === 'glisse'));
   $('l-k').hidden = cfg.action === 'corde'; $('l-tr').hidden = cfg.action !== 'corde';
+  $('s-portee').value = cfg.portee; $('v-portee').textContent = cfg.portee + ' rayons';
   $('s-k').value = cfg.k; $('v-k').textContent = '×' + String(cfg.k).replace('.', ',');
   $('s-tr').value = cfg.treuil; $('v-tr').textContent = cfg.treuil + ' px/s';
   $('explic').textContent = cfg.action === 'orbite'
@@ -373,6 +376,7 @@ $('a-grav').addEventListener('click', choisir('action', 'gravite'));
 $('a-corde').addEventListener('click', choisir('action', 'corde'));
 $('c-reb').addEventListener('click', choisir('choc', 'rebond'));
 $('c-gli').addEventListener('click', choisir('choc', 'glisse'));
+$('s-portee').addEventListener('input', (e) => { cfg.portee = +e.target.value; syncReglages(); });
 $('s-k').addEventListener('input', (e) => { cfg.k = +e.target.value; syncReglages(); });
 $('s-tr').addEventListener('input', (e) => { cfg.treuil = +e.target.value; syncReglages(); });
 $('s-pred').addEventListener('change', (e) => { voirPred = e.target.checked; });

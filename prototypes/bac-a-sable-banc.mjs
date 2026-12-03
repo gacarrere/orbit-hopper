@@ -10,7 +10,7 @@ const html = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pat
 const code = html.slice(html.indexOf('// <physique>'), html.indexOf('// </physique>'));
 const ctx = { Math, Float64Array, Object, Infinity, NaN, Number };
 vm.createContext(ctx);
-vm.runInContext(code + '\nglobalThis.P = { PHYS, creerMonde, planete, pas, appuyer, lacher, energie, potentiel, vitesse, distance, revenir, prediction, pointOrbite };', ctx);
+vm.runInContext(code + '\nglobalThis.P = { PHYS, creerMonde, planete, pas, appuyer, lacher, energie, potentiel, vitesse, distance, revenir, prediction, pointOrbite, planeteProche };', ctx);
 const P = ctx.P;
 const DT = P.PHYS.dt;
 
@@ -119,7 +119,20 @@ for (const choc of ['rebond', 'glisse']) {
   note(cercles === 3, 'Arrivée perpendiculaire = orbite ronde', `${cercles} / 3`);
 }
 
-// 8. Départ stable dans 100 mondes : sans rien faire, on reste sur l'orbite de départ 60 s
+// 8. Portée de l'accroche : zones où l'on ne peut rien accrocher (3 mondes)
+{
+  const res = []; let pire = 0;
+  for (const seed of [1, 2, 3]) {
+    const m = P.creerMonde(seed); let hors = 0, n = 0;
+    for (let x = -2200; x <= 2200; x += 40) for (let y = -2200; y <= 2200; y += 40) {
+      if (Math.hypot(x, y) > 2200) continue; n++; m.joueur.x = x; m.joueur.y = y; if (!P.planeteProche(m)) hors++;
+    }
+    pire = Math.max(pire, hors / n); res.push(`${Math.round(100 * hors / n)} %`);
+  }
+  note(pire < 0.1, `Accroche à ${P.creerMonde(1).cfg.portee} rayons : zones où l'on ne peut rien accrocher`, res.join(' / '));
+}
+
+// 9. Départ stable dans 100 mondes : sans rien faire, on reste sur l'orbite de départ 60 s
 {
   let stables = 0;
   for (let s = 1; s <= 100; s++) {

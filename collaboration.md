@@ -231,7 +231,7 @@ Tout se lance avec `node <fichier>` (Node 20+), sans dépendance.
 
 **Retour en arrière (ton verdict)** : la version « orbite imposée, monde de 28 planètes » (commit `2892aab`) était « trop bien » ; tout ce qui a suivi (monde dense, corde à toute distance, treuil) a fait régresser. Le bac à sable est revenu à cette version, avec une seule retouche sans effet sur le jeu : la résolution de Kepler robuste. Les versions suivantes restent dans l'historique git (`8a47411`, `25a0f71`, `469b99e`, `6ed86a5`).
 
-**Problème encore ouvert** : les zones hors de portée (60 % du monde ; on y dérive sans recours).
+**Zones mortes, un seul changement (ton choix : « change la taille de la corde »)** : la portée de l'accroche passe de 9 à 20 rayons (curseur de 9 à 30), la gravité garde sa portée de 9 rayons, rien d'autre ne change. Zones où l'on ne peut rien accrocher : 4 à 6 % (contre 59 à 61 %). Contrepartie : accrocher au bord donne une grande orbite (600 px de rayon pour une planète moyenne). Banc 17/17.
 
 ## 9. Ce qui reste à faire
 
