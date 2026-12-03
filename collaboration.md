@@ -235,6 +235,8 @@ Tout se lance avec `node <fichier>` (Node 20+), sans dépendance.
 
 **S'accrocher ralentissait (ton retour : « c'est l'inverse qu'on veut »)** : à l'appui, l'orbite imposait sa propre vitesse, √(kμ/r), qui baisse avec la distance (298 px/s à 3 rayons, 172 à 9, 115 à 20 pour une planète moyenne). Avec la corde à 20 rayons, 70 % des accroches ralentissaient. Correction, seul changement : si l'on va déjà plus vite que l'orbite, l'orbite prend notre vitesse (même forme, même taille, rythme plus rapide). 0 ralentissement sur 864 appuis ; on repart toujours au lâcher. Banc 18/18.
 
+**Version de référence (ton verdict : « super, j'aime beaucoup beaucoup »)** : commit `c0cce96`. Orbite imposée en mode distance, attraction ×2,5, corde à 20 rayons, s'accrocher ne ralentit jamais, monde de 28 planètes. Tout changement futur se compare à cette version, un seul réglage à la fois.
+
 ## 9. Ce qui reste à faire
 
 ### Immédiat
