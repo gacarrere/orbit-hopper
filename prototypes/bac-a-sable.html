@@ -115,9 +115,12 @@ function facteur(m, p) { return m.prise && m.prise.mode !== 'corde' && m.prise.p
 // l'on arrive en biais. Son point le plus bas reste au-dessus de la surface. Tant qu'on tient,
 // on suit exactement cette orbite (solution analytique, aucune dérive).
 function orbiteImposee(m, p) {
-  const j = m.joueur, K = m.cfg.k * p.mu;
+  const j = m.joueur;
   const dx = j.x - p.x, dy = j.y - p.y, r = Math.hypot(dx, dy), ux = dx / r, uy = dy / r;
   const vr0 = j.vx * ux + j.vy * uy, vt0 = j.vy * ux - j.vx * uy, v0 = Math.hypot(j.vx, j.vy);
+  // S'accrocher ne ralentit jamais : l'attraction de l'orbite est celle de la planète (k·μ), ou plus forte
+  // si l'on va déjà plus vite que cette orbite (on garde alors sa vitesse). Mode « distance » seulement.
+  const K = m.cfg.taille === 'vitesse' ? m.cfg.k * p.mu : Math.max(m.cfg.k * p.mu, v0 * v0 * r);
   const sens = vt0 >= 0 ? 1 : -1, sortant = vr0 >= 0 ? 1 : -1;
   const rmin = p.R + PHYS.rJoueur + m.cfg.marge * p.R;
   // Taille : l'orbite passe à la distance actuelle (demi-grand axe = r), ou dépend de la vitesse d'arrivée.
@@ -138,7 +141,7 @@ function orbiteImposee(m, p) {
   const w = e > 1e-6 ? Math.atan2(ey, ex) : Math.atan2(Y, X);
   const nu = Math.atan2(Y, X) - w;
   const E = 2 * Math.atan2(Math.sqrt(1 - e) * Math.sin(nu / 2), Math.sqrt(1 + e) * Math.cos(nu / 2));
-  return { mode: 'orbite', p, a, e, w, sens, M0: E - e * Math.sin(E), n: Math.sqrt(K / a ** 3), tau: 0, v0, rmin };
+  return { mode: 'orbite', p, a, e, w, sens, K, M0: E - e * Math.sin(E), n: Math.sqrt(K / a ** 3), tau: 0, v0, rmin };
 }
 
 function pointOrbite(o, E) {

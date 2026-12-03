@@ -233,6 +233,8 @@ Tout se lance avec `node <fichier>` (Node 20+), sans dépendance.
 
 **Zones mortes, un seul changement (ton choix : « change la taille de la corde »)** : la portée de l'accroche passe de 9 à 20 rayons (curseur de 9 à 30), la gravité garde sa portée de 9 rayons, rien d'autre ne change. Zones où l'on ne peut rien accrocher : 4 à 6 % (contre 59 à 61 %). Contrepartie : accrocher au bord donne une grande orbite (600 px de rayon pour une planète moyenne). Banc 17/17.
 
+**S'accrocher ralentissait (ton retour : « c'est l'inverse qu'on veut »)** : à l'appui, l'orbite imposait sa propre vitesse, √(kμ/r), qui baisse avec la distance (298 px/s à 3 rayons, 172 à 9, 115 à 20 pour une planète moyenne). Avec la corde à 20 rayons, 70 % des accroches ralentissaient. Correction, seul changement : si l'on va déjà plus vite que l'orbite, l'orbite prend notre vitesse (même forme, même taille, rythme plus rapide). 0 ralentissement sur 864 appuis ; on repart toujours au lâcher. Banc 18/18.
+
 ## 9. Ce qui reste à faire
 
 ### Immédiat

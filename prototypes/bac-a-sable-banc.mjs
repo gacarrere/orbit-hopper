@@ -105,7 +105,7 @@ for (const choc of ['rebond', 'glisse']) {
     P.appuyer(m); const o = m.prise; n++;
     saut = Math.max(saut, Math.hypot(m.joueur.x - x0, m.joueur.y - y0));
     if (Math.sign(m.joueur.x * m.joueur.vy - m.joueur.y * m.joueur.vx) !== Math.sign(h0 || 1)) sens++;
-    const K = m.cfg.k * p.mu, E0 = 0.5 * P.vitesse(m) ** 2 - K / P.distance(m, p);
+    const K = o.K, E0 = 0.5 * P.vitesse(m) ** 2 - K / P.distance(m, p);
     let rmin = Infinity, rmax = 0;
     for (let t = 0; t < 4; t += DT) { P.pas(m); if (!m.prise) break; const r = P.distance(m, p); rmin = Math.min(rmin, r); rmax = Math.max(rmax, r); ecartE = Math.max(ecartE, Math.abs((0.5 * P.vitesse(m) ** 2 - K / r) / E0 - 1)); }
     if (rmin < o.a * (1 - o.e) * (1 - 1e-9) || rmax > o.a * (1 + o.e) * (1 + 1e-9)) ecartR++; // jamais hors de l'ellipse
@@ -132,7 +132,18 @@ for (const choc of ['rebond', 'glisse']) {
   note(pire < 0.1, `Accroche à ${P.creerMonde(1).cfg.portee} rayons : zones où l'on ne peut rien accrocher`, res.join(' / '));
 }
 
-// 9. Départ stable dans 100 mondes : sans rien faire, on reste sur l'orbite de départ 60 s
+// 9. S'accrocher ne ralentit jamais (orbite imposée, mode distance)
+{
+  let ralentis = 0, n = 0;
+  for (const d of [1.5, 3, 6, 9, 14, 19]) for (const v of [60, 120, 200, 300, 450, 700]) for (let k = 0; k < 24; k++) {
+    const m = seule({ action: 'orbite' }); const a = (k / 24) * 2 * Math.PI, dir = a + 1.2 + (k % 5) * 0.3;
+    m.joueur.x = Math.cos(a) * d * 30; m.joueur.y = Math.sin(a) * d * 30; m.joueur.vx = Math.cos(dir) * v; m.joueur.vy = Math.sin(dir) * v;
+    if (!P.appuyer(m)) continue; n++; if (P.vitesse(m) < v * (1 - 1e-9)) ralentis++;
+  }
+  note(ralentis === 0, `S'accrocher ne ralentit jamais (${n} appuis de 1,5 à 19 rayons)`, `${ralentis} ralentissements`);
+}
+
+// 10. Départ stable dans 100 mondes : sans rien faire, on reste sur l'orbite de départ 60 s
 {
   let stables = 0;
   for (let s = 1; s <= 100; s++) {
