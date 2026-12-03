@@ -185,10 +185,23 @@ function pointOrbite(o, E) {
   return { x: o.p.x + xp * cw - yp * sw, y: o.p.y + o.sens * (xp * sw + yp * cw), vx: vxp * cw - vyp * sw, vy: o.sens * (vxp * sw + vyp * cw) };
 }
 
+// Équation de Kepler E − e·sin E = M : la solution est encadrée par [M − e, M + e] et la fonction croît,
+// donc Newton protégé par dichotomie converge toujours, même pour une orbite très aplatie.
+function anomalie(M, e) {
+  let lo = M - e, hi = M + e, E = M + e * Math.sin(M);
+  for (let i = 0; i < 60; i++) {
+    const f = E - e * Math.sin(E) - M;
+    if (Math.abs(f) < 1e-12) break;
+    if (f > 0) hi = E; else lo = E;
+    let En = E - f / (1 - e * Math.cos(E));
+    if (!(En > lo && En < hi)) En = (lo + hi) / 2;
+    E = En;
+  }
+  return E;
+}
+
 function suivreOrbite(m) {
-  const o = m.prise, M = o.M;
-  let E = o.e > 0.8 ? Math.PI : M;
-  for (let i = 0; i < 12; i++) E -= (E - o.e * Math.sin(E) - M) / (1 - o.e * Math.cos(E));
+  const o = m.prise, E = anomalie(o.M, o.e);
   const j = Object.assign(m.joueur, pointOrbite(o, E));
   // Pendant le rembobinage, on se rapproche aussi de la planète : vitesse radiale (ȧ/a)·r.
   j.vx += (o.adot / o.a) * (j.x - o.p.x); j.vy += (o.adot / o.a) * (j.y - o.p.y);

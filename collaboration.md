@@ -212,7 +212,14 @@ Tout se lance avec `node <fichier>` (Node 20+), sans dépendance.
 - grille spatiale : 10 s de jeu calculées en 24 ms, 60 i/s dans le navigateur.
 - Résultat : 0 % des lâchers passent plus d'1 s hors de portée ; 96 % des sauts depuis le départ atteignent une planète en mode distance.
 
-**À juger en jouant** : est-ce que l'orbite imposée donne la sensation de « se mettre en orbite », et est-ce que je vais où je veux ?
+**Orbite + treuil (ta proposition : allonger la corde plutôt que multiplier les planètes, et accélérer quand elle raccourcit)** : action par défaut, monde aéré (28 planètes) par défaut.
+- À l'appui : même forme d'orbite (ronde ou ovale selon la direction), qui passe par la position actuelle **sans changer la vitesse**. La corde accroche à toute distance.
+- En tenant : le treuil divise la corde par deux toutes les 0,8 s (réglable). L'orbite rétrécit en gardant sa forme et le moment cinétique se conserve : vitesse × 2 quand la corde est 2 fois plus courte. Arrêt à l'orbite la plus serrée (1,6 rayon par défaut) ou quand le point bas d'un ovale atteint le plancher.
+- Banc (20/20) : aucun saut de position ni de vitesse à l'appui (5·10⁻¹⁰), moment cinétique conservé (2·10⁻¹⁵), jamais sous la surface. Corrigé au passage : l'équation de Kepler divergeait pour les ovales très aplatis (saut de 570 px), touchant aussi l'orbite imposée.
+- Gain selon la distance d'accroche (arrivée perpendiculaire à 150 px/s) : 3 rayons ×1,9 mais reste captif ; 5 rayons ×3,1, sortie 343 px/s ; 8 rayons ×5, sortie 679 px/s, 2,5 tours/s ; 20 rayons ×12,5, sortie 1 848 px/s, 6,2 tours/s.
+- Problèmes mesurés : depuis l'orbite de départ, on ressort plus lent qu'on est arrivé (32 à 150 px/s contre 188), car l'orbite ignore la gravité réelle et le lâcher se fait au fond du puits. Les ovales s'arrêtent vite de rétrécir. Dans le monde aéré, seulement 15 % des sauts depuis le départ atteignent une planète, et 70 % passent plus d'1 s hors de toute gravité (on peut se raccrocher, mais de loin).
+
+**À juger en jouant** : la sensation de la corde qui ramène et accélère, et s'il faut garder le monde aéré.
 
 ## 9. Ce qui reste à faire
 
