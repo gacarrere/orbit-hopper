@@ -183,6 +183,23 @@ Tout se lance avec `node <fichier>` (Node 20+), sans dépendance.
 
 ---
 
+## 8 bis. Jour 3 (3 décembre) : repartir d'une gravité cohérente
+
+**Décision** : on arrête d'empiler des règles et on ne prévoit rien au-delà de la gravité (score, menace : peut-être jamais). Objectif unique : un système de gravité **cohérent et jouable**.
+
+**Définition de « cohérent »** : chaque changement de vitesse s'explique par une seule loi physique, la même partout, et le joueur peut le prédire. La v2 n'y répond pas : fronde (vitesse ajoutée par une jauge), laisse (frein au-delà de 8 rayons), plafond à 1100 px/s, ralenti.
+
+**Bac à sable** (`prototypes/bac-a-sable.html`, banc `prototypes/bac-a-sable-banc.mjs`) : planètes fixes, gravité 1/r² à portée limitée (même loi que la v2), pas de 1/480 s, pas de mort ni de score. Seule action : tenir, avec deux variantes à comparer :
+- **Gravité renforcée** : la planète tenue attire k fois plus fort. Gain : v² = v0² + 2(k−1)μ(1/r_lâcher − 1/r_prise).
+- **Corde** : une corde s'attache à la distance actuelle et un treuil la raccourcit ; le moment cinétique se conserve, donc v_rotation = v0 × L0/L.
+- Contact : rebond élastique ou glissade (les deux gardent la norme de la vitesse).
+
+**Banc (12/12 vérifications)** : énergie en vol libre conservée à 0,04 % près ; gain de la gravité renforcée conforme à la formule à 0,1–0,4 % ; corde conforme à la loi à 0,000 % ; trajectoire affichée = trajectoire réelle (écart 0 px) ; départ stable dans 100 mondes sur 100.
+
+**Ressenti mesuré** (depuis l'orbite de départ, 188 px/s) : vitesse une fois sorti de l'attraction, au mieux 287 px/s (gravité ×2,5), 352 px/s (gravité ×2,5 et glissade), 237 px/s (corde). C'est ×1,3 à ×1,9, loin des 520–930 px/s de la v2 : sortir du puits de la planète coûte l'essentiel du gain. Les leviers cohérents sont k et le treuil, réglables dans le menu. Planètes atteignables en un saut : 22 à 25 (gravité), 11 (corde, mais 35 % des essais touchent une planète contre 24–28 %).
+
+**À juger en jouant** : est-ce que je vais où je veux, et laquelle des deux actions donne envie de continuer ?
+
 ## 9. Ce qui reste à faire
 
 ### Immédiat

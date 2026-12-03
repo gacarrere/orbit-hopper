@@ -1,0 +1,151 @@
+// Banc du bac à sable : node prototypes/bac-a-sable-banc.mjs
+// Charge le vrai code physique de bac-a-sable.html (entre les marqueurs <physique>) et vérifie
+// 1) la cohérence : chaque changement de vitesse s'explique par la loi annoncée ;
+// 2) le ressenti : vitesse gagnée par une plongée, et nombre de planètes qu'on peut atteindre.
+import fs from 'node:fs';
+import vm from 'node:vm';
+import path from 'node:path';
+
+const html = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'bac-a-sable.html'), 'utf8');
+const code = html.slice(html.indexOf('// <physique>'), html.indexOf('// </physique>'));
+const ctx = { Math, Float64Array, Object, Infinity, NaN, Number };
+vm.createContext(ctx);
+vm.runInContext(code + '\nglobalThis.P = { PHYS, creerMonde, planete, pas, appuyer, lacher, energie, potentiel, vitesse, distance, revenir, prediction };', ctx);
+const P = ctx.P;
+const DT = P.PHYS.dt;
+
+const lignes = [];
+const ok = (cond) => (cond ? 'OK ' : 'ÉCHEC');
+const note = (cond, titre, detail) => lignes.push(`${ok(cond)}  ${titre.padEnd(58)} ${detail}`);
+const pct = (x) => (100 * x).toFixed(3).replace('.', ',') + ' %';
+const run = (m, s) => { for (let t = 0; t < s; t += DT) P.pas(m); };
+const seule = (cfg) => P.creerMonde(1, cfg, [P.planete(0, 0, 30, 0)]);
+
+lignes.push('— Cohérence —');
+
+// 1. Vol libre : énergie conservée sur une orbite de 60 s (20 tours)
+{
+  const m = seule({}); const E0 = P.energie(m); let pire = 0;
+  for (let t = 0; t < 60; t += DT) { P.pas(m); pire = Math.max(pire, Math.abs(P.energie(m) / E0 - 1)); }
+  note(pire < 1e-3, 'Vol libre, orbite de départ, 60 s : écart d\'énergie max', pct(pire));
+}
+
+// 2. Vol libre dans le vrai monde, 200 lancers au hasard de 6 s (hors contacts)
+{
+  let pire = 0, n = 0;
+  for (let i = 0; i < 200; i++) {
+    const m = P.creerMonde(1); const a = (i / 200) * 2 * Math.PI, v = 150 + (i % 7) * 90;
+    m.joueur.vx = Math.cos(a) * v; m.joueur.vy = Math.sin(a) * v;
+    const E0 = P.energie(m), echelle = Math.abs(E0) + v * v;
+    for (let t = 0; t < 6; t += DT) { P.pas(m); if (m.chocs) break; pire = Math.max(pire, Math.abs(P.energie(m) - E0) / echelle); }
+    n++;
+  }
+  note(pire < 2e-3, `Vol libre, vrai monde, ${n} lancers de 6 s : écart d'énergie max`, pct(pire));
+}
+
+// 3. Gravité renforcée : pendant la prise, l'énergie (avec le puits ×k) est conservée,
+//    et la vitesse de sortie suit v² = v0² + 2(k−1)μ(1/r_lâcher − 1/r_prise) pour r < 5 rayons.
+{
+  for (const k of [1.5, 2.5, 4]) {
+    const m = seule({ action: 'gravite', k }); const p = m.planetes[0];
+    const r0 = P.distance(m, p), v0 = P.vitesse(m);
+    P.appuyer(m); const E0 = P.energie(m); let pire = 0, rmin = Infinity;
+    // descendre jusqu'à 1,4 rayon (avant le contact)
+    while (P.distance(m, p) > 1.4 * p.R && m.t < 5) { P.pas(m); pire = Math.max(pire, Math.abs(P.energie(m) / E0 - 1)); rmin = Math.min(rmin, P.distance(m, p)); }
+    const r1 = P.distance(m, p); const info = P.lacher(m);
+    const attendu = Math.sqrt(v0 * v0 + 2 * (k - 1) * p.mu * (1 / r1 - 1 / r0));
+    // remonter à r0 en vol libre et mesurer la vitesse
+    let vR0 = NaN; for (let t = 0; t < 5; t += DT) { P.pas(m); if (P.distance(m, p) >= r0) { vR0 = P.vitesse(m); break; } }
+    const err = Math.abs(vR0 / attendu - 1);
+    note(pire < 1e-3 && err < 5e-3, `Gravité ×${String(k).replace('.', ',')} : énergie pendant la prise / gain au lâcher`, `${pct(pire)} / ${Math.round(v0)} → ${Math.round(vR0)} px/s à 3 rayons (formule ${Math.round(attendu)}, écart ${pct(err)})`);
+  }
+}
+
+// 4. Corde : la vitesse suit v = v0 × L0 / L (moment cinétique conservé)
+{
+  for (const tr of [60, 120, 240]) {
+    const m = seule({ action: 'corde', treuil: tr }); const p = m.planetes[0];
+    const v0 = P.vitesse(m); P.appuyer(m); const L0 = m.prise.L;
+    const h0 = (m.joueur.x * m.joueur.vy - m.joueur.y * m.joueur.vx); let pire = 0;
+    while (m.prise.L > m.prise.p.R + 12 && m.t < 10) { P.pas(m); const h = m.joueur.x * m.joueur.vy - m.joueur.y * m.joueur.vx; pire = Math.max(pire, Math.abs(h / h0 - 1)); }
+    const L = P.distance(m, p), j = m.joueur;
+    const vt = Math.abs(j.x * j.vy - j.y * j.vx) / L, err = Math.abs(vt / (v0 * L0 / L) - 1);
+    note(pire < 5e-3 && err < 5e-3, `Corde, treuil ${tr} px/s : moment cinétique / loi v_t = v0·L0/L`, `${pct(pire)} / v_t ${Math.round(v0)} → ${Math.round(vt)} px/s (loi ${Math.round(v0 * L0 / L)}, écart ${pct(err)}) ; vitesse totale ${Math.round(P.vitesse(m))} avec le treuil`);
+  }
+}
+
+// 5. Contacts : rebond et glissade gardent la norme de la vitesse
+for (const choc of ['rebond', 'glisse']) {
+  const m = seule({ choc }); const p = m.planetes[0];
+  m.joueur.x = 0; m.joueur.y = -60; m.joueur.vx = 120; m.joueur.vy = 500;
+  let vAvant = 0; while (!m.chocs && m.t < 2) { vAvant = P.vitesse(m); P.pas(m); }
+  const err = Math.abs(P.vitesse(m) / vAvant - 1);
+  note(m.chocs > 0 && err < 0.01, `Contact « ${choc} » : norme de la vitesse conservée`, `${Math.round(vAvant)} → ${Math.round(P.vitesse(m))} px/s (écart ${pct(err)})`);
+}
+
+// 6. La trajectoire affichée est celle qu'on suit vraiment en lâchant
+{
+  let pire = 0;
+  for (const cfg of [{ action: 'gravite' }, { action: 'corde' }]) for (let d = 0.1; d < 1.2; d += 0.1) {
+    const m = P.creerMonde(1, cfg); P.appuyer(m); run(m, d);
+    const pts = P.prediction(m); P.lacher(m);
+    for (let i = 0; i < pts.length; i += 2) { P.pas(m); if (m.chocs) break; pire = Math.max(pire, Math.hypot(m.joueur.x - pts[i], m.joueur.y - pts[i + 1])); }
+  }
+  note(pire < 0.5, 'Trajectoire prédite = trajectoire réelle (22 lâchers, 1,6 s)', `écart max ${pire.toFixed(3).replace('.', ',')} px`);
+}
+
+// 7. Départ stable dans 100 mondes : sans rien faire, on reste sur l'orbite de départ 60 s
+{
+  let stables = 0;
+  for (let s = 1; s <= 100; s++) {
+    const m = P.creerMonde(s); const p = m.planetes[0]; let mn = Infinity, mx = 0;
+    for (let t = 0; t < 60; t += DT) { P.pas(m); const r = P.distance(m, p); mn = Math.min(mn, r); mx = Math.max(mx, r); }
+    if (mn > 0.98 * 3 * p.R && mx < 1.02 * 3 * p.R) stables++;
+  }
+  note(stables === 100, 'Départ stable 60 s (rayon à ±2 %)', `${stables} / 100 mondes`);
+}
+
+// ---------- Ressenti ----------
+lignes.push('', '— Ressenti (monde 1, depuis l\'orbite de départ, 185 px/s) —');
+
+// Plongée : on tient pendant d secondes puis on lâche ; vitesse 2 s après, et vitesse de sortie.
+function plongee(cfg, d) {
+  const m = P.creerMonde(1, cfg); P.appuyer(m); run(m, d); const info = P.lacher(m); run(m, 2);
+  return { lache: info.v, apres2: P.vitesse(m), sortie: info.sortie, chocs: m.chocs };
+}
+const modes = [
+  ['Gravité ×2,5, rebond', { action: 'gravite', k: 2.5, choc: 'rebond' }],
+  ['Gravité ×2,5, glissade', { action: 'gravite', k: 2.5, choc: 'glisse' }],
+  ['Corde, treuil 120, rebond', { action: 'corde', treuil: 120, choc: 'rebond' }],
+];
+for (const [nom, cfg] of modes) {
+  const res = [];
+  for (const d of [0.2, 0.35, 0.5, 0.8, 1.2]) {
+    const r = plongee(cfg, d);
+    res.push(`${String(d).replace('.', ',')} s : ${Math.round(r.lache)} → ${Math.round(r.apres2)} (sortie ${Number.isFinite(r.sortie) ? Math.round(r.sortie) : 'captif'})${r.chocs ? ` (${r.chocs} choc${r.chocs > 1 ? 's' : ''})` : ''}`);
+  }
+  lignes.push(`${nom.padEnd(28)} tenir … : lâcher → 2 s après (px/s) | ${res.join(' | ')}`);
+}
+
+// Contrôle : en variant le moment où l'on appuie (sur un tour d'orbite) et la durée de prise,
+// combien de planètes différentes peut-on atteindre en un seul saut (entrer à moins de 3 rayons en 6 s) ?
+lignes.push('');
+for (const [nom, cfg] of modes) {
+  const atteintes = new Map(); let essais = 0;
+  for (let attente = 0; attente < 3; attente += 0.1) {
+    for (let tenue = 0.05; tenue <= 1.5; tenue += 0.05) {
+      const m = P.creerMonde(1, cfg); run(m, attente); P.appuyer(m); run(m, tenue); P.lacher(m); essais++;
+      for (let t = 0; t < 6; t += DT) {
+        P.pas(m);
+        const cible = m.planetes.findIndex((p, i) => i > 0 && P.distance(m, p) < 3 * p.R);
+        if (cible > 0) { atteintes.set(cible, (atteintes.get(cible) || 0) + 1); break; }
+      }
+    }
+  }
+  const tri = [...atteintes.entries()].sort((a, b) => b[1] - a[1]);
+  const total = tri.reduce((s, [, n]) => s + n, 0);
+  lignes.push(`${nom.padEnd(28)} ${tri.length} planètes atteignables en un saut ; ${total}/${essais} essais touchent une planète (${Math.round(100 * total / essais)} %)`);
+}
+
+console.log(lignes.join('\n'));
+process.exitCode = lignes.some((l) => l.startsWith('ÉCHEC')) ? 1 : 0;

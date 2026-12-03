@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Orbite : bac à sable de gravité</title>
+<style>
+[hidden]{display:none!important}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#07090f;color:#e9ecf5;font:15px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;overscroll-behavior:none;touch-action:none;user-select:none;-webkit-user-select:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+.hud{position:fixed;left:0;right:0;top:0;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:calc(env(safe-area-inset-top,0px) + 12px) 16px 0;pointer-events:none}
+.hud b{font-size:28px;font-variant-numeric:tabular-nums}
+.hud .sub{color:#9aa3c0;font-size:13px}
+.btns{display:flex;gap:8px;pointer-events:auto}
+.btn{font:600 14px system-ui,sans-serif;min-height:40px;padding:0 14px;border-radius:10px;border:1px solid rgba(255,255,255,.22);background:rgba(12,16,30,.8);color:#e9ecf5;cursor:pointer}
+#info{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 16px);max-width:calc(100% - 32px);text-align:center;font-size:14px;color:#cfd6ee;background:rgba(7,9,15,.72);padding:8px 14px;border-radius:10px;pointer-events:none;line-height:1.4}
+.set{position:fixed;top:calc(env(safe-area-inset-top,0px) + 62px);right:16px;width:min(320px,calc(100% - 32px));background:rgba(12,16,30,.95);border:1px solid rgba(255,255,255,.16);border-radius:12px;padding:14px;display:grid;gap:12px}
+.set label{display:grid;gap:4px;font-size:13px;color:#cfd6ee}
+.set .row{display:flex;justify-content:space-between}
+.set input[type=range]{width:100%}
+.seg{display:flex;gap:6px}
+.seg button{flex:1;min-height:36px;border-radius:8px;border:1px solid rgba(255,255,255,.2);background:transparent;color:#cfd6ee;font:600 13px system-ui,sans-serif;cursor:pointer}
+.seg button[aria-pressed=true]{background:#cbf35a;color:#07090f;border-color:#cbf35a}
+.note{font-size:12px;color:#8f98b6;line-height:1.4}
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div class="hud">
+  <div><b id="spd">0</b> <span class="sub">px/s</span><div class="sub" id="mode"></div></div>
+  <div class="btns"><button class="btn" id="b-back">Retour (R)</button><button class="btn" id="b-set" aria-expanded="false">Réglages</button></div>
+</div>
+<div class="set" id="set" hidden>
+  <div>
+    <div class="note" style="margin-bottom:6px">Ce que fait « tenir »</div>
+    <div class="seg"><button id="a-grav" aria-pressed="true">Gravité renforcée</button><button id="a-corde" aria-pressed="false">Corde</button></div>
+  </div>
+  <label id="l-k"><span class="row"><span>Gravité de la planète tenue</span><span id="v-k"></span></span><input id="s-k" type="range" min="1.2" max="5" step="0.1"></label>
+  <label id="l-tr" hidden><span class="row"><span>Vitesse du treuil</span><span id="v-tr"></span></span><input id="s-tr" type="range" min="30" max="300" step="10"></label>
+  <div>
+    <div class="note" style="margin-bottom:6px">Contact avec une planète</div>
+    <div class="seg"><button id="c-reb" aria-pressed="true">Rebond</button><button id="c-gli" aria-pressed="false">Glissade</button></div>
+  </div>
+  <label style="display:flex;gap:8px;align-items:center"><input id="s-pred" type="checkbox" checked> Trajectoire si je lâche maintenant</label>
+  <p class="note" id="explic"></p>
+</div>
+<div id="info">Maintenez (clic, doigt ou Espace) pour agir sur la planète la plus proche. Relâchez pour partir.</div>
+
+<script>
+// <physique> : aucune dépendance au DOM, testé par bac-a-sable-banc.mjs
+const PHYS = { T: 3, portee1: 5, portee2: 9, dt: 1 / 480, rJoueur: 3 };
+const CFG_DEF = { action: 'gravite', k: 2.5, treuil: 120, choc: 'rebond' };
+
+// Densité constante : une orbite circulaire à 3 rayons dure T secondes, quelle que soit la planète.
+function masse(R) { return (4 * Math.PI ** 2 * (3 * R) ** 3) / PHYS.T ** 2; }
+
+// Portée de la gravité : pleine jusqu'à 5 rayons, s'éteint en douceur jusqu'à 9 rayons.
+function attenuation(u) {
+  if (u <= PHYS.portee1) return 1;
+  if (u >= PHYS.portee2) return 0;
+  const t = (u - PHYS.portee1) / (PHYS.portee2 - PHYS.portee1);
+  return 1 - t * t * (3 - 2 * t);
+}
+
+// Potentiel exact de cette force : U(r) = -(mu/R) * G(r/R), avec G(u) = intégrale de u à l'infini de s(x)/x².
+const TABLE = (() => {
+  const n = 4000, a = PHYS.portee1, h = (PHYS.portee2 - a) / n, g = new Float64Array(n + 1);
+  const f = (x) => attenuation(x) / (x * x);
+  for (let i = n - 1; i >= 0; i--) { const x0 = a + i * h; g[i] = g[i + 1] + (h * (f(x0) + 4 * f(x0 + h / 2) + f(x0 + h))) / 6; }
+  return { a, h, n, g };
+})();
+function integraleG(u) {
+  if (u >= PHYS.portee2) return 0;
+  if (u <= PHYS.portee1) return 1 / u - 1 / PHYS.portee1 + TABLE.g[0];
+  const t = (u - TABLE.a) / TABLE.h, i = Math.min(TABLE.n - 1, Math.floor(t)), f = t - i;
+  return TABLE.g[i] * (1 - f) + TABLE.g[i + 1] * f;
+}
+function potentiel(p, r) { return (-p.mu / p.R) * integraleG(r / p.R); }
+
+function rngGraine(seed) {
+  let a = seed >>> 0;
+  return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+function planete(x, y, R, teinte) { return { x, y, R, mu: masse(R), teinte }; }
+
+// Monde : planètes fixes. Espacement choisi pour que l'orbite à 3 rayons de chaque planète
+// soit hors de portée de toutes les autres (elle reste donc parfaitement stable).
+function creerMonde(seed = 1, cfg = {}, planetes = null) {
+  const rnd = rngGraine(seed);
+  if (!planetes) {
+    planetes = [planete(0, 0, 30, 200)];
+    for (let essai = 0; planetes.length < 28 && essai < 6000; essai++) {
+      const R = 18 + rnd() * 30, ang = rnd() * 2 * Math.PI, d = Math.sqrt(rnd()) * 2400;
+      const x = Math.cos(ang) * d, y = Math.sin(ang) * d;
+      const libre = planetes.every((q) => Math.hypot(q.x - x, q.y - y) >= Math.max(3 * q.R + 9 * R, 3 * R + 9 * q.R) + 20);
+      if (libre) planetes.push(planete(x, y, R, Math.floor(rnd() * 360)));
+    }
+  }
+  const p0 = planetes[0], r0 = 3 * p0.R;
+  const joueur = { x: p0.x, y: p0.y - r0, vx: Math.sqrt(p0.mu / r0), vy: 0 };
+  return { planetes, joueur, depart: { ...joueur }, prise: null, t: 0, chocs: 0, cfg: { ...CFG_DEF, ...cfg } };
+}
+
+function facteur(m, p) { return m.prise && m.prise.mode === 'gravite' && m.prise.p === p ? m.cfg.k : 1; }
+
+function acceleration(m, x, y) {
+  let ax = 0, ay = 0;
+  for (const p of m.planetes) {
+    const dx = p.x - x, dy = p.y - y, r2 = dx * dx + dy * dy, r = Math.sqrt(r2), u = r / p.R;
+    if (u >= PHYS.portee2) continue;
+    const a = (facteur(m, p) * p.mu * attenuation(u)) / r2;
+    ax += (a * dx) / r; ay += (a * dy) / r;
+  }
+  return [ax, ay];
+}
+
+// Corde : la tension est dirigée vers la planète, donc le moment cinétique se conserve.
+// Quand le treuil raccourcit la corde, la vitesse tangentielle augmente en 1/longueur.
+function tendreCorde(m, dt) {
+  const c = m.prise, p = c.p, j = m.joueur;
+  const Lmin = p.R + PHYS.rJoueur + 6;
+  const Ldot = c.L > Lmin ? -m.cfg.treuil : 0;
+  c.L = Math.max(Lmin, c.L + Ldot * dt);
+  const dx = j.x - p.x, dy = j.y - p.y, r = Math.hypot(dx, dy);
+  if (r <= c.L) return; // corde détendue : vol libre
+  const ux = dx / r, uy = dy / r, tx = -uy, ty = ux;
+  const vr = j.vx * ux + j.vy * uy, vt = j.vx * tx + j.vy * ty;
+  const vtN = (vt * r) / c.L, vrN = Math.min(vr, Ldot);
+  j.x = p.x + ux * c.L; j.y = p.y + uy * c.L;
+  j.vx = vrN * ux + vtN * tx; j.vy = vrN * uy + vtN * ty;
+}
+
+// Contact : rebond élastique ou glissade, les deux gardent la norme de la vitesse.
+function collisions(m) {
+  const j = m.joueur;
+  for (const p of m.planetes) {
+    const dx = j.x - p.x, dy = j.y - p.y, r = Math.hypot(dx, dy), rmin = p.R + PHYS.rJoueur;
+    if (r >= rmin) continue;
+    const ux = dx / r, uy = dy / r;
+    j.x = p.x + ux * rmin; j.y = p.y + uy * rmin;
+    const vr = j.vx * ux + j.vy * uy;
+    if (vr >= 0) continue;
+    m.chocs++;
+    if (m.cfg.choc === 'rebond') { j.vx -= 2 * vr * ux; j.vy -= 2 * vr * uy; }
+    else {
+      const v = Math.hypot(j.vx, j.vy);
+      let tx = j.vx - vr * ux, ty = j.vy - vr * uy, t = Math.hypot(tx, ty);
+      if (t < 1e-6) { tx = -uy; ty = ux; t = 1; }
+      j.vx = (tx / t) * v; j.vy = (ty / t) * v;
+    }
+  }
+}
+
+// Verlet vitesse : l'énergie dérive très peu, même sur de longues orbites.
+function pas(m, dt = PHYS.dt) {
+  const j = m.joueur;
+  let [ax, ay] = acceleration(m, j.x, j.y);
+  j.vx += (ax * dt) / 2; j.vy += (ay * dt) / 2;
+  j.x += j.vx * dt; j.y += j.vy * dt;
+  [ax, ay] = acceleration(m, j.x, j.y);
+  j.vx += (ax * dt) / 2; j.vy += (ay * dt) / 2;
+  if (m.prise && m.prise.mode === 'corde') tendreCorde(m, dt);
+  collisions(m);
+  m.t += dt;
+}
+
+function distance(m, p) { return Math.hypot(m.joueur.x - p.x, m.joueur.y - p.y); }
+function vitesse(m) { return Math.hypot(m.joueur.vx, m.joueur.vy); }
+
+// Planète dont la surface est la plus proche, parmi celles dont la gravité nous atteint.
+function planeteProche(m) {
+  let best = null, bd = Infinity;
+  for (const p of m.planetes) {
+    const r = distance(m, p);
+    if (r / p.R >= PHYS.portee2) continue;
+    if (r - p.R < bd) { bd = r - p.R; best = p; }
+  }
+  return best;
+}
+
+function appuyer(m) {
+  if (m.prise) return false;
+  const p = planeteProche(m);
+  if (!p) return false;
+  m.prise = m.cfg.action === 'corde'
+    ? { mode: 'corde', p, L: distance(m, p), L0: distance(m, p), v0: vitesse(m) }
+    : { mode: 'gravite', p, v0: vitesse(m) };
+  return true;
+}
+
+// Vitesse qu'on aura une fois sorti de l'attraction de la planète p (NaN si on reste captif).
+function vitesseSortie(m, p) {
+  const v2 = vitesse(m) ** 2 + 2 * potentiel(p, distance(m, p));
+  return v2 > 0 ? Math.sqrt(v2) : NaN;
+}
+
+function lacher(m) {
+  if (!m.prise) return null;
+  const { p, mode, v0, L0 } = m.prise;
+  m.prise = null;
+  const j = m.joueur, r = distance(m, p);
+  const vt = Math.abs((j.x - p.x) * j.vy - (j.y - p.y) * j.vx) / r; // vitesse de rotation autour de p
+  return { mode, v0, v: vitesse(m), vt, sortie: vitesseSortie(m, p), hauteur: (r - p.R) / p.R, L0, L: r };
+}
+
+function energie(m) {
+  const j = m.joueur;
+  let E = 0.5 * (j.vx * j.vx + j.vy * j.vy);
+  for (const p of m.planetes) E += facteur(m, p) * potentiel(p, distance(m, p));
+  return E;
+}
+
+function revenir(m) { Object.assign(m.joueur, m.depart); m.prise = null; }
+
+// Trajectoire en vol libre si l'on lâchait maintenant (s'arrête au premier contact).
+function prediction(m, duree = 1.6, dt = PHYS.dt) {
+  const sauve = { j: { ...m.joueur }, prise: m.prise, t: m.t, chocs: m.chocs };
+  m.prise = null;
+  const pts = [];
+  for (let t = 0; t < duree; t += dt) {
+    pas(m, dt);
+    if (m.chocs !== sauve.chocs) break;
+    pts.push(m.joueur.x, m.joueur.y);
+  }
+  Object.assign(m.joueur, sauve.j); m.prise = sauve.prise; m.t = sauve.t; m.chocs = sauve.chocs;
+  return pts;
+}
+// </physique>
+
+// ---------- Interface ----------
+const $ = (id) => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d');
+let cfg = { ...CFG_DEF };
+try { Object.assign(cfg, JSON.parse(localStorage.getItem('orbite-bac-cfg') || '{}')); } catch {}
+let monde = creerMonde(1, cfg), voirPred = true, tenir = false, trace = [], dernier = null;
+const ciel = (() => { const r = rngGraine(7), s = []; for (let i = 0; i < 260; i++) s.push({ x: r() * 4000 - 2000, y: r() * 4000 - 2000, z: 0.15 + r() * 0.5, a: 0.25 + r() * 0.5 }); return s; })();
+
+let W = 0, H = 0, dpr = 1, echelle = 1;
+function redim() {
+  dpr = Math.min(devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight;
+  cv.width = W * dpr; cv.height = H * dpr;
+  echelle = Math.min(W, H) / 900; // échelle fixe : la vitesse à l'écran est la vraie vitesse
+}
+addEventListener('resize', redim); redim();
+
+const fmt = (v) => (Number.isFinite(v) ? Math.round(v) : '—');
+function texteLacher(i) {
+  if (i.mode === 'corde') {
+    return `Corde raccourcie de ${fmt(i.L0)} à ${fmt(i.L)} px : rotation ${fmt(i.v0)} → ${fmt(i.vt)} px/s (×${(i.vt / i.v0).toFixed(2).replace('.', ',')}, la loi donne ×${(i.L0 / i.L).toFixed(2).replace('.', ',')}). `
+      + (Number.isFinite(i.sortie) ? `Hors de l'attraction : ${fmt(i.sortie)} px/s.` : `Encore captif de la planète.`);
+  }
+  return `Lâché à ${i.hauteur.toFixed(2).replace('.', ',')} rayon de la surface, à ${fmt(i.v)} px/s. `
+    + (Number.isFinite(i.sortie) ? `Hors de l'attraction : ${fmt(i.sortie)} px/s (au départ de la prise : ${fmt(i.v0)}).` : `Encore captif de la planète.`);
+}
+
+function presser() { if (!tenir) { tenir = true; appuyer(monde); } }
+function relacher() { if (!tenir) return; tenir = false; const i = lacher(monde); if (i) { dernier = i; $('info').textContent = texteLacher(i); } }
+cv.addEventListener('pointerdown', (e) => { e.preventDefault(); $('set').hidden = true; $('b-set').setAttribute('aria-expanded', 'false'); presser(); });
+addEventListener('pointerup', relacher); addEventListener('pointercancel', relacher); addEventListener('blur', relacher);
+cv.addEventListener('contextmenu', (e) => e.preventDefault());
+addEventListener('keydown', (e) => {
+  if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) presser(); }
+  if (e.code === 'KeyR') { revenir(monde); trace = []; }
+});
+addEventListener('keyup', (e) => { if (e.code === 'Space') relacher(); });
+$('b-back').addEventListener('click', () => { revenir(monde); trace = []; });
+$('b-set').addEventListener('click', () => { const o = $('set').hidden; $('set').hidden = !o; $('b-set').setAttribute('aria-expanded', String(o)); });
+
+function syncReglages() {
+  $('a-grav').setAttribute('aria-pressed', String(cfg.action === 'gravite'));
+  $('a-corde').setAttribute('aria-pressed', String(cfg.action === 'corde'));
+  $('c-reb').setAttribute('aria-pressed', String(cfg.choc === 'rebond'));
+  $('c-gli').setAttribute('aria-pressed', String(cfg.choc === 'glisse'));
+  $('l-k').hidden = cfg.action !== 'gravite'; $('l-tr').hidden = cfg.action !== 'corde';
+  $('s-k').value = cfg.k; $('v-k').textContent = '×' + String(cfg.k).replace('.', ',');
+  $('s-tr').value = cfg.treuil; $('v-tr').textContent = cfg.treuil + ' px/s';
+  $('explic').textContent = cfg.action === 'gravite'
+    ? `En tenant, la planète attire ${String(cfg.k).replace('.', ',')} fois plus fort. On tombe dans un puits plus profond que celui dont on ressort : plus on lâche près de la surface, plus on garde de vitesse.`
+    : `En tenant, une corde s'attache à la planète et le treuil la raccourcit. Comme une patineuse qui ramène les bras, on tourne plus vite quand la corde raccourcit : vitesse × (longueur de départ / longueur finale).`;
+  $('mode').textContent = cfg.action === 'gravite' ? `Tenir : gravité ×${String(cfg.k).replace('.', ',')}` : `Tenir : corde, treuil ${cfg.treuil} px/s`;
+  Object.assign(monde.cfg, cfg);
+  try { localStorage.setItem('orbite-bac-cfg', JSON.stringify(cfg)); } catch {}
+}
+const choisir = (cle, val) => () => { if (monde.prise) { lacher(monde); tenir = false; } cfg[cle] = val; syncReglages(); };
+$('a-grav').addEventListener('click', choisir('action', 'gravite'));
+$('a-corde').addEventListener('click', choisir('action', 'corde'));
+$('c-reb').addEventListener('click', choisir('choc', 'rebond'));
+$('c-gli').addEventListener('click', choisir('choc', 'glisse'));
+$('s-k').addEventListener('input', (e) => { cfg.k = +e.target.value; syncReglages(); });
+$('s-tr').addEventListener('input', (e) => { cfg.treuil = +e.target.value; syncReglages(); });
+$('s-pred').addEventListener('change', (e) => { voirPred = e.target.checked; });
+syncReglages();
+
+function dessiner() {
+  const j = monde.joueur, s = echelle;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = '#07090f'; ctx.fillRect(0, 0, W, H);
+  const span = Math.max(W, H) * 1.5, mod = (v) => ((v % span) + span) % span;
+  for (const e of ciel) {
+    const x = mod((e.x - j.x * e.z) * s), y = mod((e.y - j.y * e.z) * s);
+    if (x > W || y > H) continue;
+    ctx.fillStyle = `rgba(200,210,255,${e.a})`; ctx.fillRect(x, y, 1.4, 1.4);
+  }
+  ctx.setTransform(dpr * s, 0, 0, dpr * s, dpr * (W / 2 - j.x * s), dpr * (H / 2 - j.y * s));
+  const vue = Math.max(W, H) / s;
+  for (const p of monde.planetes) {
+    if (Math.abs(p.x - j.x) > vue + 9 * p.R || Math.abs(p.y - j.y) > vue + 9 * p.R) continue;
+    const tenue = monde.prise && monde.prise.p === p;
+    const halo = ctx.createRadialGradient(p.x, p.y, p.R, p.x, p.y, p.R * 5);
+    halo.addColorStop(0, `hsla(${p.teinte},70%,60%,${tenue && monde.prise.mode === 'gravite' ? 0.32 : 0.1})`);
+    halo.addColorStop(1, `hsla(${p.teinte},70%,60%,0)`);
+    ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(p.x, p.y, p.R * 5, 0, 7); ctx.fill();
+    const g = ctx.createRadialGradient(p.x - p.R / 3, p.y - p.R / 3, p.R / 6, p.x, p.y, p.R);
+    g.addColorStop(0, `hsl(${p.teinte},70%,68%)`); g.addColorStop(1, `hsl(${p.teinte},60%,28%)`);
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p.x, p.y, p.R, 0, 7); ctx.fill();
+  }
+  if (trace.length > 2) {
+    ctx.lineWidth = 2 / s; ctx.strokeStyle = 'rgba(90,200,255,.45)'; ctx.beginPath(); ctx.moveTo(trace[0], trace[1]);
+    for (let i = 2; i < trace.length; i += 2) ctx.lineTo(trace[i], trace[i + 1]);
+    ctx.stroke();
+  }
+  if (voirPred) {
+    const pts = prediction(monde);
+    ctx.fillStyle = 'rgba(255,255,255,.55)';
+    for (let i = 0; i < pts.length; i += 48) { ctx.beginPath(); ctx.arc(pts[i], pts[i + 1], 1.6 / s, 0, 7); ctx.fill(); }
+  }
+  if (monde.prise && monde.prise.mode === 'corde') {
+    const p = monde.prise.p, tendue = distance(monde, p) >= monde.prise.L - 0.5;
+    ctx.strokeStyle = tendue ? '#cbf35a' : 'rgba(203,243,90,.4)'; ctx.lineWidth = 2 / s;
+    ctx.setLineDash(tendue ? [] : [4 / s, 4 / s]);
+    ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(j.x, j.y); ctx.stroke(); ctx.setLineDash([]);
+  }
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(j.x, j.y, 4.5 / s, 0, 7); ctx.fill();
+  $('spd').textContent = Math.round(vitesse(monde));
+}
+
+let avant = performance.now(), reste = 0;
+function image(t) {
+  const dt = Math.min((t - avant) / 1000, 0.05); avant = t; reste += dt;
+  while (reste >= PHYS.dt) { pas(monde); reste -= PHYS.dt; }
+  trace.push(monde.joueur.x, monde.joueur.y); if (trace.length > 240) trace.splice(0, 2);
+  dessiner();
+  requestAnimationFrame(image);
+}
+requestAnimationFrame(image);
+</script>
+</body>
+</html>
