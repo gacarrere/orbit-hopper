@@ -229,6 +229,10 @@ Tout se lance avec `node <fichier>` (Node 20+), sans dépendance.
 
 **À juger en jouant** : est-ce que les orbites fixes et la vitesse sont au bon niveau, et faut-il garder le monde aéré (42 % des sauts depuis le départ atteignent une planète, contre 96 % en dense) ?
 
+**Retour en arrière (ton verdict)** : la version « orbite imposée, monde de 28 planètes » (commit `2892aab`) était « trop bien » ; tout ce qui a suivi (monde dense, corde à toute distance, treuil) a fait régresser. Le bac à sable est revenu à cette version, avec une seule retouche sans effet sur le jeu : la résolution de Kepler robuste. Les versions suivantes restent dans l'historique git (`8a47411`, `25a0f71`, `469b99e`, `6ed86a5`).
+
+**Problème encore ouvert** : les zones hors de portée (60 % du monde ; on y dérive sans recours).
+
 ## 9. Ce qui reste à faire
 
 ### Immédiat
