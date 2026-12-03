@@ -1,0 +1,241 @@
+# Orbite : rapport de collaboration (1er au 3 décembre 2026)
+
+Ce document résume tout le travail fait ensemble : la mise en place du dépôt, la revue des idées, et surtout la conception de la gravité du jeu, devenu « Orbite ». Il doit permettre de reprendre sans rien perdre, même dans un nouvel environnement.
+
+---
+
+## 1. Façon de travailler
+
+- **Dépôt** : `github.com/gacarrere/orbit-hopper` (renommage en `orbite` accepté, pas encore fait).
+- **Git** : Claude fait les commits, tu pousses toi-même. Le token Onyxia n'est pas le bon pour GitHub, donc on n'utilise pas d'authentification côté Claude.
+- **Adresse des commits** : `358741826+gacarrere@users.noreply.github.com`, réglée en configuration locale du dépôt (`git config user.email`). Ton adresse professionnelle ne doit pas apparaître. **À refaire dans un nouveau clone.**
+- **Ton des explications** : technique, précis, sans ton commercial ni « style IA ». Répondre d'abord à la question posée.
+- **Profil** : peu d'expérience en programmation (un peu de Python) ; la difficulté est surtout la structure d'un programme.
+- **Langage** : TypeScript (choix confirmé le 1er décembre, après discussion de Python/Pygame/pygbag).
+
+---
+
+## 2. Le dépôt et l'outillage (1er décembre)
+
+### Ce qui existe
+- Jeu web en **TypeScript strict + Vite 6 + Canvas 2D**, déployé sur GitHub Pages : https://gacarrere.github.io/orbit-hopper/
+- Code organisé en couches : la logique (`src/rng.ts`, `physics.ts`, `level.ts`, `game.ts`) ne touche pas au DOM ; le rendu (`render.ts`) et l'entrée (`main.ts`) sont à part. C'est ce qui permet de tester la logique avec **Vitest** (`tests/`).
+- **GitHub Actions** : `ci.yml` (vérifications) et `deploy.yml` (publication sur Pages). Dependabot activé.
+- Cours sur le fonctionnement du code (artefact) : https://claude.ai/artifact/Lz48AaXdD1WT6z5zSHGNss
+
+### Branches
+| Branche | État |
+|---|---|
+| `main` | Jeu d'origine « Orbit Hopper » (montée verticale), poussé et déployé. |
+| `outillage-lint-e2e` | ESLint + tests de bout en bout Playwright dans la CI. Poussée. **Résultat de la CI jamais vérifié.** Playwright n'a jamais tourné en local (installation des dépendances système via sudo refusée). |
+| `conception-orbite` | Cette branche : ce rapport + tous les prototypes de gravité dans `prototypes/`. **À pousser.** |
+
+---
+
+## 3. Revue des propositions (1er décembre)
+
+Faite dans un artefact commentable : https://claude.ai/artifact/BBHHDZQgjn6Vz33fNS5Rrz. Tes verdicts :
+
+| Proposition | Verdict | Ton commentaire (résumé) |
+|---|---|---|
+| Particules et « +10 » à la capture | Oui | « Un jeu comme ça doit envoyer des doses de dopamine assez abusées : étincelles, paillettes, couleurs. » |
+| Trait de visée | Oui | Va dans le sens d'une saturation visuelle (légère). |
+| Combo | Oui | |
+| Niveau du jour | Oui | |
+| Vibration mobile, pause, délai avant relance | Oui | |
+| ESLint, Playwright, mode hors ligne (PWA) | Oui | ESLint et Playwright faits. |
+| Sons (Web Audio) | Plus tard | Bonne idée, pas urgent. |
+| Planète instable | À discuter | Pas ce principe : **travailler la gravité elle-même**, aller beaucoup plus loin dans l'interaction des objets. |
+| Trou noir | À discuter | « Je veux des vraies trajectoires. » |
+| Saut parfait | À discuter | La précision doit être récompensée **par la planète et la gravité elles-mêmes**, pas par un bonus abstrait. |
+| Planète mobile, astéroïdes, classement local | À discuter | |
+| Graine dans l'URL | Non | |
+
+**Principe qui en est sorti** : pas de carburant. Sans prise de risque, on ne gagne simplement pas de points.
+
+---
+
+## 4. Le concept « Orbite »
+
+- Espace 2D ouvert, planètes **fixes**, vraie gravité en 1/r².
+- **Appuyer** = s'accrocher à la planète la plus proche, où qu'on soit (pas de zone visible, pas de flottement). **Relâcher** = partir avec la vitesse qu'on a, dans la direction du mouvement.
+- Les points viennent du risque : enchaîner les planètes, frôler, ramasser des étoiles, missions.
+- Défaite : s'écraser (boucliers), ou trou noir (mortel).
+- Ce que tu as aimé dès le début : **plonger près d'une planète pour accélérer puis lâcher** (« super satisfaisant »). C'est le cœur du jeu.
+
+---
+
+## 5. Historique des prototypes et de tes retours
+
+### Jour 1 (1er décembre) : itérations rapides
+
+| Version | Ce qui changeait | Ton retour |
+|---|---|---|
+| v1 | Zones d'accroche visibles | Planètes trop loin, impossible d'atteindre la deuxième. Plus de zones visibles, accroche partout. |
+| v2 (`v2-accroche-partout.html`) | Accroche à la planète la plus proche | Orbites toutes rondes ; un peu facile. Demande : orbite qui dépend de l'angle d'arrivée. |
+| v3/v4 (`v4-orbites-kepler.html`) | Vraies orbites de Kepler (ellipses) | « Ça commence à être sympa. » Mais accroché, on n'est pas assez attiré. |
+| v4 corrigée | Plancher d'attraction | « Trop dur : soit je n'accélère pas, soit je fonce dans une planète sans rien pouvoir faire. » |
+| v5 (`v5-accroche-protectrice.html`) | Accroche protectrice (glissade sur la surface), boucliers, accélération lente accrochée | « De pire en pire. Accroché à une planète je m'éloigne ?! » |
+
+**Causes trouvées** :
+- Accroche ×3 depuis une orbite circulaire : le point le plus proche tombe à d/(2k−1), sous la surface, donc crash inévitable.
+- **Effet Stark** : avec des planètes fixes et une gravité à portée infinie, l'orbite de départ s'effondrait dans 28 mondes sur 30. D'où une **portée limitée** (5 → 9 rayons).
+- v5 : l'accélération tangentielle augmente le moment cinétique, donc le rayon d'équilibre grandit et on part en spirale vers l'extérieur.
+
+### Jour 2 (2 décembre) : étude mesurée
+
+Ta demande : une vraie réflexion sur ce qui est jouable et agréable, pas « 10 tentatives qui échouent ». Claude a écrit un modèle physique partagé, un banc d'invariants et un **joueur automatique** (bot avec une erreur humaine de ±80 ms) pour comparer les règles avant de te montrer quoi que ce soit.
+
+Document de conception (schémas, règles, mesures, plan) : https://claude.ai/artifact/UXsZnYTnbmyv5GEAxwFD3a (copie : `prototypes/orbite-conception.html`).
+
+Tes décisions :
+- **Pression de fond : onde de supernova** partie du départ, qu'il faut distancer.
+- Renommage du dépôt : d'accord.
+- Force de la « laisse » : à régler en jouant.
+
+### Jour 2, soir : l'échec de la v1 jouable
+
+Prototype jouable : https://claude.ai/artifact/Fh8LWqz45CsW6AyDwVUAoc
+
+Ton retour : « Tellement chiant à jouer, on prend pas de vitesse, ou on tape la planète et on prend ENCORE MOINS de vitesse. Pas mieux et pas pire que ce que j'ai essayé hier. Injouable. »
+
+**Diagnostic (vérifié par mesure)** :
+- Le bot ne mesurait que « jamais bloqué » et « cible atteinte », **jamais la vitesse gagnée**.
+- Les règles de sécurité mangeaient la vitesse : multiplicateur d'accroche calculé « sûr », plancher qui dépend de la vitesse, amortissement de la laisse.
+- La caméra dézoomait en 1/v, ce qui annulait la vitesse perçue à l'écran.
+- Mesure : plongée depuis le départ (185 px/s), puis 2 s après le lâcher, **118 à 182 px/s**, donc plus lent qu'au départ.
+
+Tes choix (questionnaire) : accélération par **« Fronde »**, chocs en vol libre **« Glisser sans perte »**.
+
+### Jour 2, nuit : v2 « Fronde » (version actuelle)
+
+- **Fronde** : accroché, raser la planète (moins de 1,2 rayon au-dessus de la surface) remplit un arc vert autour du vaisseau. Au lâcher, on gagne jusqu'à **+300 px/s** × la charge. La charge se vide de moitié toutes les 0,6 s : il faut lâcher tôt.
+- Plus de limite de rotation, accroche à pleine force (k = 2,5), laisse seulement au-delà de 8 rayons.
+- Choc en vol libre : un bouclier perdu, **aucune perte de vitesse** (on glisse).
+- Caméra : zoom = base × borner(√(350/v), 0,6 ; 1). Ça défile vraiment plus vite quand on va vite.
+- Vitesse affichée sous le score ; la ligne pointillée tient compte de la fronde.
+- Mesure : 2 s après le lâcher, **520 à 930 px/s** (contre 118–182 en v1).
+
+**Ton verdict sur la v2 : pas encore donné.**
+
+---
+
+## 6. Modèle physique actuel (détail)
+
+Source de référence : `prototypes/orbite-model.mjs` ; le jeu (`prototypes/orbite-jeu.html`) en contient une copie.
+
+| Règle | Formule / valeur | Raison |
+|---|---|---|
+| Gravité libre | a = μ/r² | Vraies trajectoires (ta demande). |
+| Masse des planètes | μ = 4π²(3r)³/T², T = 3 s | Densité constante : une orbite à 3 rayons dure 3 s quelle que soit la taille. Le jeu reste lisible. |
+| Portée | Pleine jusqu'à 5r, s'éteint (smoothstep) jusqu'à 9r | Évite l'effet Stark (dérive des orbites). |
+| Intégration | Verlet vitesse, pas de 1/240 s | Dérive d'énergie 0,53 % contre 24,4 % en Euler. |
+| Accroche | Planète dont la **surface** est la plus proche, gravité × k (k = 2,5) | Pas de zone, ça accroche toujours. |
+| Laisse | Au-delà de 8r : amortissement de la vitesse radiale sortante | Ne pas partir à l'infini en tenant. |
+| Glissade | Toucher la surface accroché : la vitesse radiale devient tangentielle, énergie conservée | Pas de crash en tenant. |
+| Fronde | Charge en rasant (< 1,2r de la surface), demi-vie 0,6 s, +300 px/s × charge au lâcher | Récompenser la plongée risquée. |
+| Vitesse max | Plafond souple 1100 px/s | Garder le contrôle. |
+| Ralenti | Échelle de temps = borner(π/ω ; 0,35 ; 1), lissée sur 0,15 s | Laisser le temps de viser quand on tourne vite. |
+| Onde | Départ après 15 s, 45 px/s + 0,9 px/s² | Pression de fond. **Calée sur l'ancien rythme, sans doute trop lente maintenant.** |
+| Monde | Cases de 800 px, difficulté par anneaux, départ toujours stable, étoiles sur les orbites (2,2 à 4 rayons) | |
+| Score | Combo de planètes, frôlements, multiplicateur de vitesse v/200 borné à [1 ; 4] | |
+
+Réglages par défaut du jeu : `{ k: 2.5, tailDamp: 8, tailFrom: 8, fronde: 300, frondeZone: 1.2, frondeHalf: 0.6, vmax: 1100, slow: true, wave: true }`. Ils sont enregistrés dans le navigateur (clé `orbite-cfg2`) et modifiables dans le menu Réglages.
+
+---
+
+## 7. Outils de mesure (dans `prototypes/`)
+
+Tout se lance avec `node <fichier>` (Node 20+), sans dépendance.
+
+| Fichier | Rôle |
+|---|---|
+| `orbite-model.mjs` | Modèle physique partagé (`CFG`, gravité, accroche, lâcher, fronde, intégrateurs). |
+| `orbite-bench.mjs` | Invariants : dérive d'énergie, exactitude de la jauge, sécurité de l'accroche (4 000 tirages), départ stable. |
+| `orbite-bot.mjs` | Joueur automatique : modes `targeted`, `outward`, `greedy`. |
+| `orbite-ablation.mjs` | Compare 8 variantes de règles (résultats dans `abl2-*.json`). |
+| `orbite-fronde.mjs` | Compare 5 réglages de fronde (`fr-*.json`). |
+| `orbite-pace.mjs` | Vitesse de progression vers l'extérieur (sert à régler l'onde). |
+| `orbite-tune.mjs` | Balayage des réglages de capture. |
+| `orbite-figs.mjs` | Génère les données des schémas (`figs.json`). |
+| `jeu-bench.mjs [fichier.html]` | **Le plus important** : exécute le vrai script du jeu avec un faux DOM. Vérifie le départ stable (200 mondes), tenir 8 s, plongée, onde, 600 images sans erreur, vitesse après lâcher, choc. |
+| `orbite-jeu.html` | Jeu jouable v2 (ouvrir dans un navigateur). |
+| `orbite-jeu-v1.html` | Sauvegarde de la v1 (pour comparer). |
+| `v2-…`, `v4-…`, `v5-….html`, `bench.mjs`, `sim.mjs`, `dive.mjs`, `harness-game.js` | Prototypes et outils du jour 1. |
+
+### Résultats de la v2 (`jeu-bench.mjs`)
+- Départ stable : 100 mondes sur 100.
+- Tenir 8 s : 0 choc, jamais au-delà de 8 rayons.
+- Un joueur immobile est rattrapé par l'onde après 17,2 s.
+- 600 images sans erreur, 1,32 ms par image.
+- Plongée depuis le départ : 900 → 934 px/s (lâcher → 2 s après) au mieux, 443 → 525 au pire.
+- Choc à 500 px/s : un bouclier perdu, vitesse conservée (667 px/s).
+
+---
+
+## 8. Leçons
+
+1. **Mesurer ce que le joueur ressent** (vitesse gagnée, vitesse à l'écran, plaisir de la plongée), pas seulement la robustesse (« jamais bloqué »). C'est ce qui a raté en v1.
+2. Chaque règle de sécurité a un coût : vérifier qu'elle ne mange pas la récompense.
+3. La caméra fait partie du ressenti physique : un zoom qui compense la vitesse l'efface.
+4. Ne rien montrer sans l'avoir passé au banc (`jeu-bench.mjs`) ; mais le banc ne remplace pas ton essai.
+5. Des planètes fixes avec une gravité à portée infinie déstabilisent les orbites : garder la portée limitée.
+
+---
+
+## 9. Ce qui reste à faire
+
+### Immédiat
+1. **Ton verdict sur la v2**, avec trois questions :
+   - Est-ce que je vais où je veux ?
+   - Est-ce que la plongée est satisfaisante ?
+   - Est-ce que je comprends pourquoi j'accélère ?
+2. Risques connus de la v2 :
+   - Rotation très rapide en rasant (~1 200 °/s, environ 430 °/s perçus avec le ralenti).
+   - Onde probablement trop lente : à recaler sur les nouvelles vitesses.
+   - Jamais testée dans un vrai navigateur par Claude.
+   - Étoiles non placées par simulation ; pas de missions.
+
+### Plan de conception (document du 2 décembre, à mettre à jour : les règles 2, 4 et 5 datent d'avant la fronde)
+- **Phase 0** : porter le modèle dans `src/physics.ts` avec des tests Vitest qui reprennent les invariants du banc.
+- **Phase 1** : bac à sable jugé par toi sur les trois questions (c'est l'étape actuelle).
+- **Phase 2** : obstacles et variété (trous noirs, tailles de planètes).
+- **Phase 3** : score et missions (multiplicateur de vitesse, frôlements, combo, étoiles, onde). Cible : une partie de 2 à 5 minutes.
+- **Phase 4** : sensations : particules, « dopamine » visuelle, sons Web Audio, vibration, écran de fin avec le trajet. Cible : pas d'image sous 55 i/s sur un téléphone moyen.
+- **Phase 5** : intégration dans le dépôt (branche `orbite`, remplacement de l'ancien jeu, tests e2e, README, titre « Orbite »), CI verte, tu pousses et fusionnes.
+
+### Dépôt
+- Vérifier la CI de `outillage-lint-e2e` sur GitHub (onglet Actions), puis la fusionner.
+- Renommer le dépôt sur GitHub (Settings → Repository name → `orbite`), puis dans le clone local :
+  `git remote set-url origin https://github.com/gacarrere/orbite.git`
+
+---
+
+## 10. Liens
+
+| Quoi | Lien |
+|---|---|
+| Jeu en ligne (ancien concept) | https://gacarrere.github.io/orbit-hopper/ |
+| Prototype jouable Orbite v2 | https://claude.ai/artifact/Fh8LWqz45CsW6AyDwVUAoc |
+| Document de conception de la gravité | https://claude.ai/artifact/UXsZnYTnbmyv5GEAxwFD3a |
+| Prototype v5 (jour 1) | https://claude.ai/artifact/MQs5s944Ew7kEoEMCCmQcK |
+| Revue des propositions (tes avis) | https://claude.ai/artifact/BBHHDZQgjn6Vz33fNS5Rrz |
+| Cours sur le code | https://claude.ai/artifact/Lz48AaXdD1WT6z5zSHGNss |
+
+Les artefacts restent accessibles depuis claude.ai, même après la fermeture de cet environnement.
+
+---
+
+## 11. Reprendre dans un nouvel environnement
+
+```bash
+git clone https://github.com/gacarrere/orbit-hopper.git
+cd orbit-hopper
+git config user.email "358741826+gacarrere@users.noreply.github.com"
+git switch conception-orbite
+npm ci
+npm test                                   # tests Vitest du jeu actuel
+node prototypes/jeu-bench.mjs prototypes/orbite-jeu.html   # banc du prototype Orbite
+```
+
+Pour jouer au prototype en local : ouvrir `prototypes/orbite-jeu.html` dans un navigateur.

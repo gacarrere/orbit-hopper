@@ -1,0 +1,557 @@
+<title>Orbite</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap">
+<style>
+/* VOICE occasion : un jeu, nuit profonde et lumières franches
+   IDEA le jeu lui-même plein écran ; l'onde de supernova pousse depuis le centre
+   PICTURE espace ouvert, planètes fixes, ligne de lâcher, jauge d'élan, front de l'onde
+   COLOUR nuit #07090f ; accroché cyan #4fd1ff ; gain #c9f25a ; danger #ff5a6e ; onde orange #ff8a3d
+   TYPE Space Grotesk (chiffres, titres) + Inter
+   LAYOUT canvas plein écran ; score et écart en haut ; boucliers et réglages à droite */
+:root{color-scheme:dark}
+html,body{height:100%;margin:0;background:#07090f;color:#e9ecf5;font:16px/1.45 Inter,system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+*{box-sizing:border-box;min-width:0}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.hud{position:fixed;left:0;right:0;top:0;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:calc(env(safe-area-inset-top,0px) + 12px) max(16px,env(safe-area-inset-right,0px)) 0 max(16px,env(safe-area-inset-left,0px));pointer-events:none}
+.score b{display:block;font:700 clamp(30px,6vw,44px)/1 "Space Grotesk",Inter,sans-serif;letter-spacing:-.02em}
+.score span{font-size:14px;color:#9aa3bf}
+.right{display:flex;gap:8px;align-items:center;pointer-events:auto;flex-wrap:wrap;justify-content:flex-end}
+.pill{font:700 17px "Space Grotesk",Inter,sans-serif;padding:6px 12px;border-radius:999px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.16);white-space:nowrap}
+#gap.warn{border-color:#ff8a3d;color:#ffb07a;background:rgba(255,138,61,.14)}
+#combo.on{border-color:rgba(79,209,255,.6);color:#9be6ff;background:rgba(79,209,255,.12)}
+.shields{font-size:20px;letter-spacing:2px;color:#4fd1ff;white-space:nowrap}
+.btn{font:600 15px Inter,system-ui,sans-serif;min-height:44px;padding:0 16px;border-radius:12px;border:1px solid rgba(255,255,255,.22);background:rgba(12,16,30,.78);color:#e9ecf5;cursor:pointer}
+.btn.main{background:#c9f25a;border-color:#c9f25a;color:#142000}
+.btn:focus-visible{outline:3px solid #4fd1ff;outline-offset:2px}
+#hint{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 18px);font-size:15px;color:#cfd6ee;background:rgba(7,9,15,.66);padding:6px 14px;border-radius:10px;pointer-events:none;max-width:calc(100% - 32px);text-align:center}
+.ov{position:fixed;inset:0;display:grid;place-items:center;padding:16px;background:rgba(7,9,15,.6)}
+.card{width:min(480px,100%);background:rgba(12,16,30,.94);border:1px solid rgba(255,255,255,.14);border-radius:18px;padding:22px;display:grid;gap:12px;max-height:calc(100% - 16px);overflow:auto}
+.card h1,.card h2{font-family:"Space Grotesk",Inter,sans-serif;letter-spacing:-.02em;line-height:1.1;margin:0}
+.card h1{font-size:34px}.card h2{font-size:26px}
+.card p{margin:0;color:#c4cbe4}
+.card ul{margin:0;padding-left:20px;color:#c4cbe4;display:grid;gap:6px}
+.card b{color:#fff}
+.big{font:700 52px/1 "Space Grotesk",Inter,sans-serif;color:#c9f25a}
+.set{position:fixed;top:calc(env(safe-area-inset-top,0px) + 70px);right:max(16px,env(safe-area-inset-right,0px));width:min(330px,calc(100% - 32px));background:rgba(12,16,30,.95);border:1px solid rgba(255,255,255,.16);border-radius:14px;padding:14px;display:grid;gap:12px}
+.set label{display:grid;gap:4px;font-size:14px}
+.set label span{display:flex;justify-content:space-between;gap:8px}
+.set label b{color:#c9f25a;white-space:nowrap}
+.set input[type=range]{width:100%;accent-color:#4fd1ff;height:32px}
+.set .chk{display:flex;align-items:center;gap:8px}
+.set small{color:#9aa3bf;font-size:13px}
+</style>
+
+<canvas id="c" aria-label="Zone de jeu : maintenez appuyé pour vous accrocher, relâchez pour partir"></canvas>
+<div class="hud">
+  <div class="score"><b id="score">0</b><span>Record <span id="best">0</span> · <span id="dist">0</span> km</span></div>
+  <div class="right"><div class="pill" id="gap">onde : —</div><div class="pill" id="combo">×1</div><div class="shields" id="shields" aria-label="Boucliers">●●●</div><button class="btn" id="b-set" aria-expanded="false">Réglages</button></div>
+</div>
+<div id="hint" hidden></div>
+
+<div class="set" id="set" hidden>
+  <label for="s-damp"><span>Force de la laisse <b id="v-damp"></b></span><input id="s-damp" type="range" min="0" max="14" step="1"></label>
+  <label for="s-om"><span>Rotation maximale accroché <b id="v-om"></b></span><input id="s-om" type="range" min="270" max="540" step="30"></label>
+  <label for="s-k"><span>Accroche maximale <b id="v-k"></b></span><input id="s-k" type="range" min="1.5" max="3.5" step="0.1"></label>
+  <label class="chk" for="s-slow"><input id="s-slow" type="checkbox"> Ralenti près des planètes</label>
+  <label class="chk" for="s-wave"><input id="s-wave" type="checkbox"> Onde de supernova</label>
+  <small>Valeurs par défaut issues du banc d'essai : laisse 8, rotation 360°/s, accroche ×2,5. Les changements s'appliquent à la prochaine accroche.</small>
+  <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="b-def">Valeurs par défaut</button><button class="btn" id="b-new">Nouvelle partie</button></div>
+</div>
+
+<div class="ov" id="start">
+  <div class="card">
+    <h1>Orbite</h1>
+    <ul>
+      <li><b>Maintenez</b> (clic, doigt ou Espace) pour vous accrocher à la planète la plus proche. <b>Relâchez</b> pour partir avec votre vitesse.</li>
+      <li>La ligne pointillée montre où vous irez si vous lâchez maintenant. Lâchez quand elle part vers une autre planète.</li>
+      <li>Pour accélérer : accrochez-vous loin, plongez, lâchez au plus près. L'arc autour du vaisseau est vert quand le lâcher fait gagner de la vitesse.</li>
+      <li>Accroché, aucune planète ne peut vous détruire. En vol libre, un choc coûte un bouclier (3 en tout). Un trou noir est mortel.</li>
+      <li>Au bout de 15 s, une onde de supernova part du centre et accélère. Restez devant.</li>
+    </ul>
+    <p>Points : nouvelles planètes, enchaînements sans tour complet, étoiles et frôlements, multipliés par votre vitesse.</p>
+    <button class="btn main" id="b-start">Jouer</button>
+  </div>
+</div>
+<div class="ov" id="over" hidden>
+  <div class="card">
+    <h2 id="o-cause"></h2>
+    <div class="big" id="o-score">0</div>
+    <p id="o-detail"></p>
+    <button class="btn main" id="b-again" disabled>Rejouer</button>
+  </div>
+</div>
+<div class="ov" id="paused" hidden><div class="card"><h2>Pause</h2><p>Appuyez sur P ou sur Reprendre.</p><button class="btn main" id="b-resume">Reprendre</button></div></div>
+
+<script>
+{
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const $ = (id) => document.getElementById(id);
+const TAU = Math.PI * 2;
+
+/* ================= Physique : orbite-model.mjs (validé par le banc d'essai) ================= */
+const PR = 6, MARGIN = 8, STEP = 1 / 240, T_REF = 3.0, MU_HOLE = 2.2e7;
+const DEF = { kMax: 2.5, kMin: 1.5, tailDamp: 8, omegaMax: 2 * Math.PI, slow: true, wave: true };
+const CFG = { ...DEF };
+try { const o = JSON.parse(localStorage.getItem('orbite-cfg') || '{}'); for (const k of Object.keys(DEF)) if (k in o) CFG[k] = o[k]; } catch {}
+const muOf = (r) => (4 * Math.PI ** 2 * (3 * r) ** 3) / T_REF ** 2;
+const smooth = (b, d) => { if (d <= b.r1) return 1; if (d >= b.r2) return 0; const u = (d - b.r1) / (b.r2 - b.r1); return 1 - u * u * (3 - 2 * u); };
+const fFree = (b, d) => (b.mu / (d * d)) * smooth(b, d);
+const fHook = (b, d, k) => (k * b.mu) / Math.min(d, b.rt) ** 2;
+const phiA = (b, d) => (d <= b.rt ? -b.mu / d : -b.mu / b.rt + (b.mu / b.rt ** 2) * (d - b.rt));
+function phiFree(b, d) {
+  let t = b.phi;
+  if (!t) {
+    const n = 1200, lo = b.r * 0.5, hi = b.r2, h = (hi - lo) / n, tab = new Float64Array(n + 1);
+    for (let i = n - 1; i >= 0; i--) { const a = lo + i * h, c = a + h, m = (a + c) / 2; tab[i] = tab[i + 1] - (h / 6) * (fFree(b, a) + 4 * fFree(b, m) + fFree(b, c)); }
+    t = b.phi = { lo, h, n, tab };
+  }
+  if (d >= b.r2) return 0;
+  const u = (d - t.lo) / t.h, i = Math.max(0, Math.min(t.n - 1, Math.floor(u))), f = u - i;
+  return t.tab[i] * (1 - f) + t.tab[i + 1] * f;
+}
+function safeK(b, s) {
+  const rx = s.x - b.x, ry = s.y - b.y, d = Math.hypot(rx, ry);
+  const h = rx * s.vy - ry * s.vx, v2 = s.vx * s.vx + s.vy * s.vy;
+  const Rs = Math.max(b.r + PR + MARGIN, Math.sqrt(Math.abs(h) / CFG.omegaMax));
+  if (d <= Rs) return CFG.kMin;
+  const ks = (h * h / (Rs * Rs) - v2) / (2 * (phiA(b, d) - phiA(b, Rs)));
+  return Math.max(CFG.kMin, Math.min(CFG.kMax, ks * 0.98));
+}
+function accel(s, bodies) {
+  let ax = 0, ay = 0;
+  for (const b of bodies) {
+    const dx = b.x - s.x, dy = b.y - s.y, d = Math.hypot(dx, dy);
+    if (d < 1) continue;
+    const f = s.hook && s.hook.b === b ? fHook(b, d, s.hook.k) : fFree(b, d);
+    ax += (dx / d) * f; ay += (dy / d) * f;
+  }
+  return [ax, ay];
+}
+function energy(s, bodies) { let e = 0.5 * (s.vx * s.vx + s.vy * s.vy); for (const b of bodies) e += phiFree(b, Math.hypot(s.x - b.x, s.y - b.y)); return e; }
+/** Accroché : glissade sur toute surface (élan conservé) ; plancher de la planète saisie relevé avec la vitesse. */
+function floorGlide(s, bodies) {
+  if (!s.hook) return false;
+  let hit = false;
+  for (const b of bodies) {
+    if (b.kind === 'hole') continue;
+    const rx = s.x - b.x, ry = s.y - b.y, d = Math.hypot(rx, ry);
+    if (d > b.r * 6) continue;
+    const hm = Math.abs(rx * s.vy - ry * s.vx);
+    const m = Math.max(b.r + PR + 2, b === s.hook.b ? Math.sqrt(hm / CFG.omegaMax) : 0);
+    if (d >= m) continue;
+    const ux = rx / d, uy = ry / d, tx = -uy, ty = ux, vr = s.vx * ux + s.vy * uy;
+    let vt = s.vx * tx + s.vy * ty;
+    if (vr < 0) { vt = (vt >= 0 ? 1 : -1) * Math.hypot(vt, vr); s.vx = vt * tx; s.vy = vt * ty; }
+    s.x = b.x + ux * m; s.y = b.y + uy * m; s.a = null; hit = true;
+  }
+  return hit;
+}
+function tailDamp(s, dt) {
+  if (!s.hook || !CFG.tailDamp) return;
+  const b = s.hook.b, rx = s.x - b.x, ry = s.y - b.y, d = Math.hypot(rx, ry);
+  if (d <= b.rt) return;
+  const ux = rx / d, uy = ry / d, vr = s.vx * ux + s.vy * uy;
+  if (vr <= 0) return;
+  const nv = vr * Math.exp(-CFG.tailDamp * dt);
+  s.vx += (nv - vr) * ux; s.vy += (nv - vr) * uy;
+}
+function stepVerlet(s, bodies, dt) {
+  let [ax, ay] = s.a || accel(s, bodies);
+  s.vx += ax * dt / 2; s.vy += ay * dt / 2;
+  s.x += s.vx * dt; s.y += s.vy * dt;
+  [ax, ay] = accel(s, bodies);
+  s.vx += ax * dt / 2; s.vy += ay * dt / 2;
+  s.a = [ax, ay];
+  tailDamp(s, dt);
+  return floorGlide(s, bodies);
+}
+
+/* ================= Monde : cases de 800 px, générées à la demande ================= */
+const C = 800;
+const hash = (a, b, c) => { let h = Math.imul(a, 374761393) ^ Math.imul(b, 668265263) ^ Math.imul(c, 1442695041); h = Math.imul(h ^ (h >>> 13), 1274126177); return (h ^ (h >>> 16)) >>> 0; };
+const mkRng = (s) => { let a = s >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
+const START_R = 34;
+function mkPlanet(id, x, y, r, hue) { return { id, kind: 'planet', x, y, r, mu: muOf(r), r1: 5 * r, r2: 9 * r, rt: 5 * r, hue, type: r < 22 ? 'naine' : r > 50 ? 'geante' : 'normale' }; }
+function mkHole(id, x, y) { return { id, kind: 'hole', x, y, r: 16, mu: MU_HOLE, r1: 200, r2: 380, rt: 200 }; }
+let seed = 1, chunks = new Map();
+function chunk(cx, cy) {
+  const key = cx + ',' + cy; let ch = chunks.get(key); if (ch) return ch;
+  const r = mkRng(hash(cx, cy, seed)), bodies = [], stars = [];
+  const ring = Math.max(Math.abs(cx), Math.abs(cy));
+  const ox = cx * C + C / 2, oy = cy * C + C / 2;
+  if (ring === 0) bodies.push(mkPlanet(key, ox, oy, START_R, 205));
+  else {
+    // difficulté par anneau : plus de vide, de naines et de trous noirs en s'éloignant
+    const pEmpty = ring <= 1 ? 0 : ring <= 3 ? 0.15 : ring <= 8 ? 0.25 : 0.32;
+    const pHole = ring <= 1 ? 0 : ring <= 3 ? 0 : ring <= 8 ? 0.05 : 0.10;
+    const pDwarf = ring <= 3 ? 0.2 : ring <= 8 ? 0.35 : 0.45;
+    const u0 = r(), jit = ring <= 3 ? 300 : 400;
+    let x = ox + (r() - 0.5) * jit, y = oy + (r() - 0.5) * jit;
+    if (u0 < pEmpty) { /* case vide */ }
+    else if (u0 < pEmpty + pHole) bodies.push(mkHole(key, x, y));
+    else {
+      const u = r();
+      let rad = u < pDwarf ? 14 + r() * 7 : u < pDwarf + 0.45 ? 26 + r() * 16 : 52 + r() * 20;
+      if (ring === 1) {
+        // départ stable : la portée (9 r) d'une voisine ne doit pas atteindre 5 rayons du départ
+        const c0x = C / 2, c0y = C / 2, dd = Math.hypot(x - c0x, y - c0y);
+        rad = Math.min(rad, (dd - 5 * START_R - 20) / 9);
+        rad = Math.max(rad, 14);
+        if (9 * rad > dd - 5 * START_R) { const k = (9 * rad + 5 * START_R + 20) / dd; x = c0x + (x - c0x) * k; y = c0y + (y - c0y) * k; }
+      }
+      bodies.push(mkPlanet(key, x, y, rad, Math.floor(r() * 360)));
+    }
+  }
+  // étoiles : sur des orbites autour de la planète de la case (2,2 à 4 rayons), plus quelques-unes en vol
+  const b = bodies[0];
+  if (b && b.kind === 'planet') {
+    const n = 1 + Math.floor(r() * 3), a0 = r() * TAU;
+    for (let i = 0; i < n; i++) { const a = a0 + i * 0.5, d = b.r * (2.2 + r() * 1.8); stars.push({ x: b.x + Math.cos(a) * d, y: b.y + Math.sin(a) * d, taken: false, ph: r() * TAU }); }
+  }
+  if (r() < 0.6) {
+    const sx2 = cx * C + r() * C, sy2 = cy * C + r() * C;
+    if (bodies.every((q) => Math.hypot(sx2 - q.x, sy2 - q.y) > (q.kind === 'hole' ? 260 : q.r * 2 + 30))) stars.push({ x: sx2, y: sy2, taken: false, ph: r() * TAU, free: true });
+  }
+  ch = { bodies, stars }; chunks.set(key, ch); return ch;
+}
+function around(x, y, R) {
+  const cx = Math.floor(x / C), cy = Math.floor(y / C), bodies = [], stars = [];
+  for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) { const ch = chunk(cx + i, cy + j); bodies.push(...ch.bodies); stars.push(...ch.stars); }
+  return { bodies, stars };
+}
+const ORIGIN = { x: C / 2, y: C / 2 };
+
+/* ================= État de la partie ================= */
+const WAVE_DELAY = 15, WAVE_V0 = 45, WAVE_ACC = 0.9;
+const waveR = (t) => { const u = t - WAVE_DELAY; return u <= 0 ? -1 : WAVE_V0 * u + 0.5 * WAVE_ACC * u * u; };
+const waveV = (t) => WAVE_V0 + WAVE_ACC * Math.max(0, t - WAVE_DELAY);
+let best = 0; try { best = +localStorage.getItem('orbite-best') || 0; } catch {}
+let G, holding = false, started = false, cam = { x: 0, y: 0, z: 1 }, W = 0, H = 0, dpr = 1;
+function newGame() {
+  seed = (Date.now() % 1e9) | 0; chunks = new Map();
+  const b0 = chunk(0, 0).bodies[0], d = 3 * b0.r;
+  G = {
+    t: 0, real: 0, over: false, paused: false, score: 0, combo: 0, loopDone: false, lastHook: null,
+    visited: new Set([b0.id]), pass: null, shake: 0, shields: 3, inv: 0, ts: 1, maxDist: 0,
+    p: { x: b0.x, y: b0.y - d, vx: Math.sqrt(b0.mu / d), vy: 0, hook: null, a: null },
+    popups: [], parts: [], trail: [], flash: 0,
+  };
+  cam = { x: b0.x, y: b0.y, z: cam.z || 1 };
+  $('over').hidden = true;
+}
+const speedMult = () => Math.max(1, Math.min(4, Math.hypot(G.p.vx, G.p.vy) / 200));
+const comboMult = () => Math.min(1 + G.combo, 9);
+function addScore(n, x, y, txt, col) { const v = Math.round(n * speedMult()); G.score += v; if (txt) popup(x, y, txt + ' +' + v, col); }
+function popup(x, y, txt, col) { G.popups.push({ x, y, txt, col, t: 0 }); }
+function burst(x, y, col, n, sp) { for (let i = 0; i < n; i++) { const a = Math.random() * TAU, v = sp * (0.2 + Math.random()); G.parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.4 + Math.random() * 0.7, t: 0, col, s: 1.5 + Math.random() * 3 }); } }
+function nearestPlanet(bodies, x, y) { let best2 = null, bd = Infinity; for (const b of bodies) if (b.kind === 'planet') { const d = Math.hypot(x - b.x, y - b.y) - b.r; if (d < bd) { bd = d; best2 = b; } } return best2; }
+
+function hookTo(b, env) {
+  const p = G.p;
+  p.hook = { b, k: safeK(b, p), e0: energy(p, env.bodies), v0: Math.hypot(p.vx, p.vy), loop: 0, lastA: Math.atan2(p.y - b.y, p.x - b.x) };
+  p.a = null;
+  if (b.id !== G.lastHook) {
+    if (G.lastHook !== null) {
+      G.combo = G.loopDone ? 0 : G.combo + 1;
+      if (G.combo > 0) popup(p.x, p.y - 30, 'Enchaînement ×' + comboMult(), '#9be6ff');
+    }
+    if (!G.visited.has(b.id)) { G.visited.add(b.id); addScore(50 * comboMult(), b.x, b.y - b.r - 18, 'Nouvelle planète', '#4fd1ff'); }
+  }
+  G.lastHook = b.id; G.loopDone = false;
+  burst(p.x, p.y, '#4fd1ff', 16, 160);
+}
+/** Gain de vitesse (px/s) si l'on lâche maintenant : la jauge d'élan. */
+function gaugeDv(env) {
+  const p = G.p; if (!p.hook) return 0;
+  const dE = energy(p, env.bodies) - p.hook.e0, v0 = p.hook.v0;
+  return Math.sqrt(Math.max(0, v0 * v0 + 2 * dE)) - v0;
+}
+function releaseHook(env) {
+  const p = G.p, dv = gaugeDv(env);
+  if (dv > 25) { G.flash = Math.min(1, dv / 200); popup(p.x, p.y - 26, '+' + Math.round(dv) + ' px/s', '#c9f25a'); burst(p.x, p.y, '#c9f25a', 10 + Math.min(40, dv / 5), 260); G.shake = Math.max(G.shake, Math.min(8, dv / 30)); }
+  p.hook = null; p.a = null;
+}
+function end(cause, detail) {
+  if (G.over) return;
+  G.over = true; holding = false;
+  burst(G.p.x, G.p.y, '#ff5a6e', 90, 460); burst(G.p.x, G.p.y, '#ff8a3d', 50, 300); G.shake = 22;
+  const sc = Math.floor(G.score);
+  if (sc > best) { best = sc; try { localStorage.setItem('orbite-best', String(best)); } catch {} }
+  setTimeout(() => {
+    $('o-cause').textContent = cause; $('o-score').textContent = sc;
+    $('o-detail').textContent = detail + ' Distance : ' + Math.round(G.maxDist / 100) + ' km. ' + G.visited.size + ' planètes. Record : ' + best + '.';
+    $('over').hidden = false; $('b-again').disabled = true;
+    setTimeout(() => { $('b-again').disabled = false; $('b-again').focus(); }, 800);
+  }, 700);
+}
+function bounce(b, d) {
+  const p = G.p, nx = (p.x - b.x) / d, ny = (p.y - b.y) / d, vn = p.vx * nx + p.vy * ny;
+  if (vn < 0) { p.vx -= 1.9 * vn * nx; p.vy -= 1.9 * vn * ny; }
+  p.x = b.x + nx * (b.r + PR + 1); p.y = b.y + ny * (b.r + PR + 1); p.a = null;
+  if (G.inv > 0) return false;
+  G.shields--; G.inv = 1.5; G.combo = 0; G.loopDone = true; G.shake = 18;
+  burst(p.x, p.y, '#ff5a6e', 50, 320); popup(p.x, p.y - 26, G.shields > 0 ? 'Choc : bouclier perdu' : 'Coque détruite', '#ff5a6e');
+  if (G.shields <= 0) { end('Coque détruite', 'Trois chocs en vol libre.'); return true; }
+  return false;
+}
+function step(dt, env) {
+  const p = G.p;
+  if (p.hook && !holding) releaseHook(env);
+  if (!p.hook && holding) { const b = nearestPlanet(env.bodies, p.x, p.y); if (b) hookTo(b, env); }
+  G.inv = Math.max(0, G.inv - dt);
+  stepVerlet(p, env.bodies, dt);
+  const h = p.hook;
+  if (h) {
+    const b = h.b, a = Math.atan2(p.y - b.y, p.x - b.x); let da = a - h.lastA;
+    if (da > Math.PI) da -= TAU; else if (da < -Math.PI) da += TAU;
+    h.lastA = a; h.loop += Math.abs(da);
+    if (h.loop >= TAU) { h.loop -= TAU; if (G.combo > 0) popup(p.x, p.y - 26, 'Tour complet : enchaînement perdu', '#9aa3bf'); G.combo = 0; G.loopDone = true; }
+  }
+  let nearSurf = Infinity, nearB = null;
+  for (const b of env.bodies) {
+    const d = Math.hypot(p.x - b.x, p.y - b.y);
+    if (d < b.r + PR) {
+      if (b.kind === 'hole') return end('Avalé par un trou noir', 'Rien ne ressort d’un trou noir.');
+      if (!h && bounce(b, d)) return;
+      continue;
+    }
+    if (d - b.r < nearSurf) { nearSurf = d - b.r; nearB = b; }
+  }
+  // frôlement en vol libre : points selon la proximité
+  if (nearB && !h) {
+    const lim = nearB.kind === 'hole' ? 90 : Math.max(14, nearB.r * 0.6);
+    if (nearSurf < lim) {
+      const rate = (nearB.kind === 'hole' ? 260 : 90) * (1 - nearSurf / lim);
+      if (!G.pass || G.pass.b !== nearB) G.pass = { b: nearB, pts: 0 };
+      G.pass.pts += rate * dt;
+    } else if (G.pass && G.pass.b === nearB) { if (G.pass.pts >= 2) addScore(G.pass.pts, p.x, p.y - 24, 'Frôlement', nearB.kind === 'hole' ? '#ff5a6e' : '#9be6ff'); G.pass = null; }
+  } else if (G.pass) G.pass = null;
+  for (const s of env.stars) if (!s.taken && Math.hypot(s.x - p.x, s.y - p.y) < 22) { s.taken = true; addScore(25 * comboMult(), s.x, s.y, 'Étoile', '#ffe680'); burst(s.x, s.y, '#ffe680', 24, 240); }
+  const dist = Math.hypot(p.x - ORIGIN.x, p.y - ORIGIN.y);
+  G.maxDist = Math.max(G.maxDist, dist);
+  if (CFG.wave && dist < waveR(G.t)) return end('Rattrapé par l’onde', 'La supernova vous a rejoint.');
+  if (!Number.isFinite(p.x + p.y + p.vx + p.vy)) return end('Erreur de calcul', 'État invalide.');
+}
+
+/* ================= Rendu ================= */
+function resize() { dpr = Math.min(devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight; cv.width = W * dpr; cv.height = H * dpr; }
+addEventListener('resize', resize); resize();
+const sx = (x) => (x - cam.x) * cam.z + W / 2, sy = (y) => (y - cam.y) * cam.z + H / 2;
+function drawBg() {
+  ctx.fillStyle = '#07090f'; ctx.fillRect(0, 0, W, H);
+  for (const [f, cell, a] of [[0.12, 90, 0.4], [0.3, 140, 0.65], [0.55, 220, 0.9]]) {
+    const ox = cam.x * f * cam.z, oy = cam.y * f * cam.z, x0 = Math.floor(ox / cell), y0 = Math.floor(oy / cell);
+    for (let i = x0 - 1; i <= x0 + Math.ceil(W / cell) + 1; i++) for (let j = y0 - 1; j <= y0 + Math.ceil(H / cell) + 1; j++) {
+      const hh = hash(i, j, f * 100 | 0), r = (hh & 1023) / 1023, q = ((hh >>> 10) & 1023) / 1023;
+      ctx.fillStyle = `rgba(210,220,255,${a * (0.35 + ((hh >>> 20) & 15) / 25)})`;
+      ctx.fillRect(i * cell + r * cell - ox, j * cell + q * cell - oy, f * 3.2, f * 3.2);
+    }
+  }
+}
+function drawWave(t) {
+  const R = waveR(G.t); if (!CFG.wave || R <= 0) return;
+  const x = sx(ORIGIN.x), y = sy(ORIGIN.y), r = R * cam.z;
+  const g = ctx.createRadialGradient(x, y, Math.max(0, r - 260 * cam.z), x, y, r + 8);
+  g.addColorStop(0, 'rgba(255,138,61,0)'); g.addColorStop(0.85, 'rgba(255,110,50,.22)'); g.addColorStop(1, 'rgba(255,190,120,.7)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r + 8, 0, TAU); ctx.fill();
+  ctx.strokeStyle = `rgba(255,170,90,${0.75 + Math.sin(t * 8) * 0.2})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.stroke();
+}
+function drawPlanet(b, target, hooked, t) {
+  const x = sx(b.x), y = sy(b.y), r = b.r * cam.z;
+  if (x < -r * 3 || x > W + r * 3 || y < -r * 3 || y > H + r * 3) return;
+  const swallowed = CFG.wave && Math.hypot(b.x - ORIGIN.x, b.y - ORIGIN.y) < waveR(G.t);
+  if (hooked) { const hg = ctx.createRadialGradient(x, y, r, x, y, r * 2.4); hg.addColorStop(0, 'rgba(79,209,255,.45)'); hg.addColorStop(1, 'rgba(79,209,255,0)'); ctx.fillStyle = hg; ctx.beginPath(); ctx.arc(x, y, r * 2.4, 0, TAU); ctx.fill(); }
+  else if (target) { ctx.strokeStyle = `rgba(255,255,255,${0.3 + Math.sin(t * 6) * 0.12})`; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, r + 8, 0, TAU); ctx.stroke(); }
+  const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.35, r * 0.1, x, y, r);
+  if (swallowed) { g.addColorStop(0, '#7a4a3a'); g.addColorStop(1, '#2a1410'); }
+  else { g.addColorStop(0, `hsl(${b.hue} 80% 70%)`); g.addColorStop(1, `hsl(${(b.hue + 30) % 360} 65% 26%)`); }
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+  if (b.type === 'geante') { ctx.save(); ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.clip(); ctx.fillStyle = 'rgba(255,255,255,.1)'; for (let k = -2; k <= 2; k++) ctx.fillRect(x - r, y + k * r * 0.36 - r * 0.06, r * 2, r * 0.12); ctx.restore(); }
+  if (G.visited.has(b.id)) { ctx.fillStyle = 'rgba(255,255,255,.8)'; ctx.beginPath(); ctx.arc(x, y - r - 8, 2.5, 0, TAU); ctx.fill(); }
+}
+function drawHole(b, t) {
+  const x = sx(b.x), y = sy(b.y), r = b.r * cam.z;
+  if (x < -r * 12 || x > W + r * 12 || y < -r * 12 || y > H + r * 12) return;
+  const g = ctx.createRadialGradient(x, y, r, x, y, r * 9);
+  g.addColorStop(0, 'rgba(255,120,60,.5)'); g.addColorStop(0.35, 'rgba(255,60,140,.16)'); g.addColorStop(1, 'rgba(255,60,140,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r * 9, 0, TAU); ctx.fill();
+  ctx.save(); ctx.translate(x, y); ctx.rotate(t * 0.8);
+  for (let k = 0; k < 3; k++) { ctx.strokeStyle = `rgba(255,${150 + k * 30},90,${0.7 - k * 0.18})`; ctx.lineWidth = (3 - k) * cam.z + 1; ctx.beginPath(); ctx.ellipse(0, 0, r * (2.3 + k * 0.8), r * (0.8 + k * 0.3), k * 0.9, 0, TAU); ctx.stroke(); }
+  ctx.restore();
+  ctx.fillStyle = '#000'; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+}
+function drawStar(s, t) {
+  const x = sx(s.x), y = sy(s.y), r = 8 * Math.max(cam.z, 0.7);
+  if (x < -20 || x > W + 20 || y < -20 || y > H + 20) return;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(t * 1.5 + s.ph); ctx.fillStyle = '#ffe680';
+  ctx.beginPath(); for (let i = 0; i < 10; i++) { const rr = i % 2 ? r * 0.45 : r, a = i * Math.PI / 5; ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); } ctx.closePath(); ctx.fill(); ctx.restore();
+}
+/** Ligne de lâcher : vol libre simulé sur 2,5 s avec toutes les planètes. */
+function drawLine(env, dv) {
+  const p = G.p, s = { x: p.x, y: p.y, vx: p.vx, vy: p.vy, hook: null, a: null }, dt = 1 / 60;
+  const col = p.hook ? (dv > 5 ? '201,242,90' : '255,255,255') : '255,255,255';
+  let hit = null;
+  for (let i = 1; i <= 150; i++) {
+    stepVerlet(s, env.bodies, dt);
+    for (const b of env.bodies) if (Math.hypot(s.x - b.x, s.y - b.y) < b.r + PR) { hit = b; break; }
+    if (hit) break;
+    if (i % 3 === 0) { ctx.fillStyle = `rgba(${col},${(p.hook ? 0.95 : 0.45) * (1 - i / 160)})`; ctx.beginPath(); ctx.arc(sx(s.x), sy(s.y), p.hook ? 2.4 : 1.8, 0, TAU); ctx.fill(); }
+  }
+  if (hit) { const X = sx(s.x), Y = sy(s.y); ctx.strokeStyle = '#ff5a6e'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(X - 6, Y - 6); ctx.lineTo(X + 6, Y + 6); ctx.moveTo(X + 6, Y - 6); ctx.lineTo(X - 6, Y + 6); ctx.stroke(); }
+}
+/** Repère du plus près : prochain point le plus bas de l'orbite accrochée (2 s simulées). */
+function drawPeri(env) {
+  const p = G.p; if (!p.hook) return;
+  const b = p.hook.b, s = { x: p.x, y: p.y, vx: p.vx, vy: p.vy, hook: { ...p.hook }, a: null };
+  let prev = Math.hypot(s.x - b.x, s.y - b.y), falling = false;
+  for (let i = 0; i < 120; i++) {
+    stepVerlet(s, env.bodies, 1 / 60);
+    const d = Math.hypot(s.x - b.x, s.y - b.y);
+    if (d < prev - 0.01) falling = true;
+    else if (falling && d > prev + 0.01) {
+      const ux = (s.x - b.x) / d, uy = (s.y - b.y) / d, X = sx(s.x), Y = sy(s.y);
+      ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(X - ux * 8, Y - uy * 8); ctx.lineTo(X + ux * 8, Y + uy * 8); ctx.stroke();
+      return;
+    }
+    prev = d;
+  }
+}
+function arrows(env) {
+  const m = 26;
+  for (const b of env.bodies) {
+    const x = sx(b.x), y = sy(b.y);
+    if (x > -b.r && x < W + b.r && y > -b.r && y < H + b.r) continue;
+    const dx = x - W / 2, dy = y - H / 2, k = Math.min((W / 2 - m) / Math.abs(dx || 1e-6), (H / 2 - m) / Math.abs(dy || 1e-6));
+    if (Math.hypot(dx, dy) > 2.2 * Math.max(W, H)) continue;
+    ctx.save(); ctx.translate(W / 2 + dx * k, H / 2 + dy * k); ctx.rotate(Math.atan2(dy, dx));
+    ctx.fillStyle = b.kind === 'hole' ? '#ff5a6e' : G.visited.has(b.id) ? 'rgba(79,209,255,.4)' : '#4fd1ff';
+    ctx.beginPath(); ctx.moveTo(9, 0); ctx.lineTo(-6, -7); ctx.lineTo(-6, 7); ctx.fill(); ctx.restore();
+  }
+}
+function draw(env) {
+  const t = performance.now() / 1000;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  drawBg();
+  const shx = (Math.random() - 0.5) * G.shake, shy = (Math.random() - 0.5) * G.shake;
+  ctx.setTransform(dpr, 0, 0, dpr, shx * dpr, shy * dpr);
+  drawWave(t);
+  const p = G.p, target = p.hook ? null : nearestPlanet(env.bodies, p.x, p.y);
+  for (const s of env.stars) if (!s.taken) drawStar(s, t);
+  for (const b of env.bodies) { if (b.kind === 'hole') drawHole(b, t); else drawPlanet(b, b === target, p.hook && p.hook.b === b, t); }
+  const dv = gaugeDv(env);
+  if (!G.over) { drawLine(env, dv); drawPeri(env); }
+  const spd = Math.hypot(p.vx, p.vy);
+  G.trail.forEach((q, i) => { const a = i / G.trail.length, l = 55 + Math.min(40, q.v / 20); ctx.fillStyle = `hsla(195,100%,${l}%,${a * 0.6})`; ctx.beginPath(); ctx.arc(sx(q.x), sy(q.y), (1.5 + a * 4) * Math.max(cam.z, 0.7), 0, TAU); ctx.fill(); });
+  if (!G.over) {
+    const X = sx(p.x), Y = sy(p.y);
+    if (p.hook) {
+      ctx.strokeStyle = 'rgba(79,209,255,.55)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(sx(p.hook.b.x), sy(p.hook.b.y)); ctx.lineTo(X, Y); ctx.stroke();
+      // jauge d'élan : arc vert (gain) ou corail (perte), longueur selon l'ampleur
+      const frac = Math.min(1, Math.abs(dv) / 250);
+      if (frac > 0.02) { ctx.strokeStyle = dv > 0 ? '#c9f25a' : '#ff5a6e'; ctx.lineWidth = 4; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(X, Y, 15, -Math.PI / 2, -Math.PI / 2 + frac * TAU * (dv > 0 ? 1 : -1), dv < 0); ctx.stroke(); ctx.lineCap = 'butt'; }
+    }
+    ctx.fillStyle = G.inv > 0 && Math.floor(t * 16) % 2 ? '#ff5a6e' : '#ffffff';
+    ctx.beginPath(); ctx.arc(X, Y, PR, 0, TAU); ctx.fill();
+    if (G.flash > 0.02) { ctx.fillStyle = `rgba(201,242,90,${G.flash * 0.6})`; ctx.beginPath(); ctx.arc(X, Y, PR + 18 * G.flash, 0, TAU); ctx.fill(); }
+  }
+  for (const q of G.parts) { ctx.globalAlpha = Math.max(0, 1 - q.t / q.life); ctx.fillStyle = q.col; ctx.fillRect(sx(q.x) - q.s / 2, sy(q.y) - q.s / 2, q.s, q.s); }
+  ctx.globalAlpha = 1; ctx.textAlign = 'center'; ctx.font = '700 17px "Space Grotesk", Inter, sans-serif';
+  for (const q of G.popups) { ctx.globalAlpha = Math.max(0, 1 - q.t / 1.3); ctx.fillStyle = q.col; ctx.fillText(q.txt, sx(q.x), sy(q.y) - q.t * 46); }
+  ctx.globalAlpha = 1;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  arrows(env);
+  if (G.ts < 0.9) { ctx.fillStyle = `rgba(79,209,255,${(1 - G.ts) * 0.12})`; ctx.fillRect(0, 0, W, H); }
+}
+
+/* ================= Interface ================= */
+let shown = {};
+function hud() {
+  const set = (id, v) => { if (shown[id] !== v) { shown[id] = v; $(id).textContent = v; } };
+  set('score', String(Math.floor(G.score))); set('best', String(Math.max(best, Math.floor(G.score))));
+  set('dist', String(Math.round(G.maxDist / 100)));
+  set('shields', '●'.repeat(Math.max(G.shields, 0)) + '○'.repeat(3 - Math.max(G.shields, 0)));
+  const cm = comboMult(); set('combo', '×' + cm); $('combo').classList.toggle('on', cm > 1);
+  let gapTxt = 'onde : —', warn = false;
+  if (CFG.wave) {
+    if (G.t < WAVE_DELAY) gapTxt = 'onde dans ' + Math.ceil(WAVE_DELAY - G.t) + ' s';
+    else { const gap = (Math.hypot(G.p.x - ORIGIN.x, G.p.y - ORIGIN.y) - waveR(G.t)) / waveV(G.t); gapTxt = 'onde : ' + Math.max(0, gap).toFixed(gap < 10 ? 1 : 0).replace('.', ',') + ' s'; warn = gap < 6; }
+  } else gapTxt = 'onde coupée';
+  set('gap', gapTxt); $('gap').classList.toggle('warn', warn);
+  let hint = '';
+  if (G.real < 25 && !G.over) hint = G.p.hook ? 'Accroché. Lâchez quand la ligne part vers une autre planète.' : 'Maintenez pour vous accrocher à la planète la plus proche.';
+  set('hint', hint); $('hint').hidden = !hint;
+}
+const isUi = (e) => e.target && e.target.closest && e.target.closest('button, .set, .ov, input, label');
+cv.addEventListener('pointerdown', (e) => { e.preventDefault(); if (!started || G.over || G.paused) return; holding = true; $('set').hidden = true; $('b-set').setAttribute('aria-expanded', 'false'); });
+addEventListener('pointerup', () => { holding = false; });
+addEventListener('pointercancel', () => { holding = false; });
+addEventListener('blur', () => { holding = false; });
+cv.addEventListener('contextmenu', (e) => e.preventDefault());
+addEventListener('keydown', (e) => {
+  if (e.code === 'Space') { if (isUi(e)) return; e.preventDefault(); if (started && !G.over && !G.paused) holding = true; }
+  if (e.code === 'KeyP' && started && !G.over) togglePause();
+});
+addEventListener('keyup', (e) => { if (e.code === 'Space') holding = false; });
+function togglePause(force) { G.paused = force ?? !G.paused; holding = false; $('paused').hidden = !G.paused; }
+document.addEventListener('visibilitychange', () => { if (document.hidden && started && !G.over) togglePause(true); });
+$('b-resume').addEventListener('click', () => togglePause(false));
+$('b-start').addEventListener('click', () => { started = true; $('start').hidden = true; });
+$('b-again').addEventListener('click', () => newGame());
+$('b-new').addEventListener('click', () => { newGame(); $('set').hidden = true; $('b-set').setAttribute('aria-expanded', 'false'); });
+$('b-set').addEventListener('click', () => { const o = $('set').hidden; $('set').hidden = !o; $('b-set').setAttribute('aria-expanded', String(o)); });
+const fmt = (v, d) => String(+v.toFixed(d)).replace('.', ',');
+function syncSettings() {
+  $('s-damp').value = CFG.tailDamp; $('s-om').value = Math.round(CFG.omegaMax * 180 / Math.PI); $('s-k').value = CFG.kMax;
+  $('s-slow').checked = CFG.slow; $('s-wave').checked = CFG.wave;
+  $('v-damp').textContent = CFG.tailDamp === 0 ? 'aucune' : CFG.tailDamp + ' /s'; $('v-om').textContent = Math.round(CFG.omegaMax * 180 / Math.PI) + '°/s'; $('v-k').textContent = '×' + fmt(CFG.kMax, 1);
+  try { localStorage.setItem('orbite-cfg', JSON.stringify(CFG)); } catch {}
+}
+$('s-damp').addEventListener('input', (e) => { CFG.tailDamp = +e.target.value; syncSettings(); });
+$('s-om').addEventListener('input', (e) => { CFG.omegaMax = (+e.target.value * Math.PI) / 180; syncSettings(); });
+$('s-k').addEventListener('input', (e) => { CFG.kMax = +e.target.value; syncSettings(); });
+$('s-slow').addEventListener('change', (e) => { CFG.slow = e.target.checked; syncSettings(); });
+$('s-wave').addEventListener('change', (e) => { CFG.wave = e.target.checked; syncSettings(); });
+$('b-def').addEventListener('click', () => { Object.assign(CFG, DEF); syncSettings(); });
+syncSettings();
+
+/* ================= Boucle ================= */
+newGame();
+let last = performance.now(), acc = 0;
+function omegaNow(env) {
+  const p = G.p, b = p.hook ? p.hook.b : nearestPlanet(env.bodies, p.x, p.y);
+  if (!b) return 0;
+  const rx = p.x - b.x, ry = p.y - b.y, d = Math.hypot(rx, ry);
+  if (!p.hook && d > 3 * b.r) return 0;
+  return Math.abs(rx * p.vy - ry * p.vx) / (d * d);
+}
+function frame(now) {
+  const dtReal = Math.min((now - last) / 1000, 0.05); last = now;
+  let env = around(G.p.x, G.p.y, 2);
+  if (started && !G.paused && !G.over) {
+    // ralenti : échelle de temps π/ω bornée à [0,35 ; 1], lissée sur 0,15 s
+    const target = CFG.slow ? Math.max(0.35, Math.min(1, Math.PI / Math.max(1e-6, omegaNow(env)))) : 1;
+    G.ts += (target - G.ts) * (1 - Math.exp(-dtReal / 0.15));
+    const dt = dtReal * G.ts;
+    acc += dt; G.t += dt; G.real += dtReal;
+    while (acc >= STEP && !G.over) { step(STEP, env); acc -= STEP; }
+    env = around(G.p.x, G.p.y, 2);
+  } else acc = 0;
+  if (!G.paused) {
+    for (const q of G.parts) { q.t += dtReal; q.x += q.vx * dtReal; q.y += q.vy * dtReal; q.vx *= 0.96; q.vy *= 0.96; }
+    G.parts = G.parts.filter((q) => q.t < q.life);
+    for (const q of G.popups) q.t += dtReal; G.popups = G.popups.filter((q) => q.t < 1.3);
+    G.shake *= Math.exp(-8 * dtReal); G.flash *= Math.exp(-5 * dtReal);
+    if (!G.over) { G.trail.push({ x: G.p.x, y: G.p.y, v: Math.hypot(G.p.vx, G.p.vy) }); if (G.trail.length > 70) G.trail.shift(); }
+  }
+  // caméra : zoom arrière avec la vitesse, avance dans la direction du mouvement
+  const speed = Math.hypot(G.p.vx, G.p.vy), base = Math.max(0.5, Math.min(1.15, Math.min(W, H) / 820));
+  const tz = base * Math.max(0.45, Math.min(1, 350 / Math.max(1, speed))), k = 1 - Math.exp(-2.5 * dtReal);
+  cam.z += (tz - cam.z) * k;
+  cam.x += (G.p.x + G.p.vx * 0.3 - cam.x) * k; cam.y += (G.p.y + G.p.vy * 0.3 - cam.y) * k;
+  draw(env); hud();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+}
+</script>
