@@ -10,7 +10,7 @@ const html = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pat
 const code = html.slice(html.indexOf('// <physique>'), html.indexOf('// </physique>'));
 const ctx = { Math, Float64Array, Object, Infinity, NaN, Number };
 vm.createContext(ctx);
-vm.runInContext(code + '\nglobalThis.P = { PHYS, creerMonde, planete, pas, appuyer, lacher, energie, potentiel, vitesse, distance, revenir, prediction };', ctx);
+vm.runInContext(code + '\nglobalThis.P = { PHYS, creerMonde, planete, pas, appuyer, lacher, energie, potentiel, vitesse, distance, revenir, prediction, pointOrbite };', ctx);
 const P = ctx.P;
 const DT = P.PHYS.dt;
 
@@ -94,7 +94,32 @@ for (const choc of ['rebond', 'glisse']) {
   note(pire < 0.5, 'Trajectoire prédite = trajectoire réelle (22 lâchers, 1,6 s)', `écart max ${pire.toFixed(3).replace('.', ',')} px`);
 }
 
-// 7. Départ stable dans 100 mondes : sans rien faire, on reste sur l'orbite de départ 60 s
+// 7. Orbite imposée : continuité à l'appui, orbite exacte, forme selon l'angle, jamais sous la surface
+{
+  let saut = 0, ecartR = 0, ecartE = 0, sous = 0, sens = 0, cercles = 0, n = 0;
+  for (const taille of ['distance', 'vitesse']) for (let i = 0; i < 400; i++) {
+    const m = seule({ action: 'orbite', taille }); const p = m.planetes[0];
+    const ang = (i / 400) * 2 * Math.PI, d = (1.3 + (i % 9) * 0.8) * p.R, v = 80 + (i % 13) * 40, dir = ((i * 37) % 360) * Math.PI / 180;
+    m.joueur.x = Math.cos(ang) * d; m.joueur.y = Math.sin(ang) * d; m.joueur.vx = Math.cos(dir) * v; m.joueur.vy = Math.sin(dir) * v;
+    const x0 = m.joueur.x, y0 = m.joueur.y, h0 = x0 * m.joueur.vy - y0 * m.joueur.vx;
+    P.appuyer(m); const o = m.prise; n++;
+    saut = Math.max(saut, Math.hypot(m.joueur.x - x0, m.joueur.y - y0));
+    if (Math.sign(m.joueur.x * m.joueur.vy - m.joueur.y * m.joueur.vx) !== Math.sign(h0 || 1)) sens++;
+    const K = m.cfg.k * p.mu, E0 = 0.5 * P.vitesse(m) ** 2 - K / P.distance(m, p);
+    let rmin = Infinity, rmax = 0;
+    for (let t = 0; t < 4; t += DT) { P.pas(m); if (!m.prise) break; const r = P.distance(m, p); rmin = Math.min(rmin, r); rmax = Math.max(rmax, r); ecartE = Math.max(ecartE, Math.abs((0.5 * P.vitesse(m) ** 2 - K / r) / E0 - 1)); }
+    if (rmin < o.a * (1 - o.e) * (1 - 1e-9) || rmax > o.a * (1 + o.e) * (1 + 1e-9)) ecartR++; // jamais hors de l'ellipse
+    if (rmin < p.R + 3) sous++;
+  }
+  // arrivée perpendiculaire = cercle
+  for (const d of [1.5, 3, 6]) { const m = seule({ action: 'orbite' }); const p = m.planetes[0]; m.joueur.x = 0; m.joueur.y = -d * p.R; m.joueur.vx = 300; m.joueur.vy = 0; P.appuyer(m); if (m.prise.e < 1e-9) cercles++; }
+  note(saut < 1e-6, `Orbite imposée, ${n} appuis : la position ne saute pas à l'appui`, `saut max ${saut.toExponential(1)} px`);
+  note(ecartE < 1e-9 && !ecartR, 'Orbite imposée : trajectoire = ellipse calculée (énergie de Kepler)', `écart ${ecartE.toExponential(1)}`);
+  note(sous === 0 && sens === 0, 'Orbite imposée : jamais sous la surface, sens de rotation gardé', `${sous} sous la surface, ${sens} sens inversés`);
+  note(cercles === 3, 'Arrivée perpendiculaire = orbite ronde', `${cercles} / 3`);
+}
+
+// 8. Départ stable dans 100 mondes : sans rien faire, on reste sur l'orbite de départ 60 s
 {
   let stables = 0;
   for (let s = 1; s <= 100; s++) {
@@ -114,6 +139,8 @@ function plongee(cfg, d) {
   return { lache: info.v, apres2: P.vitesse(m), sortie: info.sortie, chocs: m.chocs };
 }
 const modes = [
+  ['Orbite imposée ×2,5 (distance)', { action: 'orbite', k: 2.5, taille: 'distance' }],
+  ['Orbite imposée ×2,5 (vitesse)', { action: 'orbite', k: 2.5, taille: 'vitesse' }],
   ['Gravité ×2,5, rebond', { action: 'gravite', k: 2.5, choc: 'rebond' }],
   ['Gravité ×2,5, glissade', { action: 'gravite', k: 2.5, choc: 'glisse' }],
   ['Corde, treuil 120, rebond', { action: 'corde', treuil: 120, choc: 'rebond' }],
@@ -124,7 +151,7 @@ for (const [nom, cfg] of modes) {
     const r = plongee(cfg, d);
     res.push(`${String(d).replace('.', ',')} s : ${Math.round(r.lache)} → ${Math.round(r.apres2)} (sortie ${Number.isFinite(r.sortie) ? Math.round(r.sortie) : 'captif'})${r.chocs ? ` (${r.chocs} choc${r.chocs > 1 ? 's' : ''})` : ''}`);
   }
-  lignes.push(`${nom.padEnd(28)} tenir … : lâcher → 2 s après (px/s) | ${res.join(' | ')}`);
+  lignes.push(`${nom.padEnd(32)} tenir … : lâcher → 2 s après (px/s) | ${res.join(' | ')}`);
 }
 
 // Contrôle : en variant le moment où l'on appuie (sur un tour d'orbite) et la durée de prise,
@@ -144,7 +171,37 @@ for (const [nom, cfg] of modes) {
   }
   const tri = [...atteintes.entries()].sort((a, b) => b[1] - a[1]);
   const total = tri.reduce((s, [, n]) => s + n, 0);
-  lignes.push(`${nom.padEnd(28)} ${tri.length} planètes atteignables en un saut ; ${total}/${essais} essais touchent une planète (${Math.round(100 * total / essais)} %)`);
+  lignes.push(`${nom.padEnd(32)} ${tri.length} planètes atteignables en un saut ; ${total}/${essais} essais touchent une planète (${Math.round(100 * total / essais)} %)`);
+}
+
+// Capture : survols qui frôlent la planète sans la toucher (on vise entre 1,5 et 4 rayons du centre),
+// appui à un moment au hasard de l'approche. Que devient-on dans les 4 s qui suivent ?
+lignes.push('', '— Capture (300 survols visant entre 1,5 et 4 rayons du centre, appui au hasard pendant l\'approche) —');
+for (const [nom, cfg] of [['Sans appuyer', null], ...modes, ['Corde, treuil 30', { action: 'corde', treuil: 30 }]]) {
+  const rails = cfg && cfg.action === 'orbite';
+  const compte = rails ? { 'écrasé avant l\'appui': 0, 'orbite ronde (e < 0,3)': 0, 'orbite ovale': 0 } : { 'écrasé': 0, 'reparti': 0, 'orbite allongée': 0, 'orbite propre': 0 };
+  let n = 0, apo = [];
+  for (let i = 0; i < 300; i++) {
+    const m = seule(cfg || {}); const p = m.planetes[0], R = p.R;
+    const v = 150 + (i % 10) * 30, b = (1.5 + ((i * 7) % 25) / 10) * R * (i % 2 ? 1 : -1);
+    m.joueur.x = -8.5 * R; m.joueur.y = b; m.joueur.vx = v; m.joueur.vy = 0;
+    // durée d'approche jusqu'au plus près, pour placer l'appui au hasard avant
+    const tAppui = (((i * 13) % 100) / 100) * (7.5 * R / v);
+    run(m, tAppui); n++;
+    if (rails) {
+      if (m.chocs) { compte['écrasé avant l\'appui']++; continue; }
+      P.appuyer(m); const o = m.prise; apo.push(o.a * (1 + o.e) / R);
+      compte[o.e < 0.3 ? 'orbite ronde (e < 0,3)' : 'orbite ovale']++; continue;
+    }
+    if (cfg && !P.appuyer(m)) { compte['reparti']++; continue; }
+    let rmin = Infinity, rmax = 0, res = null;
+    for (let t = 0; t < 4; t += DT) { P.pas(m); const r = P.distance(m, p); rmin = Math.min(rmin, r); rmax = Math.max(rmax, r);
+      if (m.chocs) { res = 'écrasé'; break; } if (r > 9 * R) { res = 'reparti'; break; } }
+    compte[res || (rmax / rmin < 1.5 ? 'orbite propre' : 'orbite allongée')]++;
+  }
+  apo.sort((x, y) => x - y);
+  const extra = apo.length ? ` · point le plus éloigné : médiane ${apo[apo.length >> 1].toFixed(1).replace('.', ',')} rayons, max ${apo[apo.length - 1].toFixed(1).replace('.', ',')}` : '';
+  lignes.push(`${nom.padEnd(32)} ${Object.entries(compte).map(([k, c]) => `${k} ${Math.round(100 * c / n)} %`).join(' · ')}${extra}`);
 }
 
 console.log(lignes.join('\n'));

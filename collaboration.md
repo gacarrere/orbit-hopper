@@ -198,7 +198,15 @@ Tout se lance avec `node <fichier>` (Node 20+), sans dépendance.
 
 **Ressenti mesuré** (depuis l'orbite de départ, 188 px/s) : vitesse une fois sorti de l'attraction, au mieux 287 px/s (gravité ×2,5), 352 px/s (gravité ×2,5 et glissade), 237 px/s (corde). C'est ×1,3 à ×1,9, loin des 520–930 px/s de la v2 : sortir du puits de la planète coûte l'essentiel du gain. Les leviers cohérents sont k et le treuil, réglables dans le menu. Planètes atteignables en un saut : 22 à 25 (gravité), 11 (corde, mais 35 % des essais touchent une planète contre 24–28 %).
 
-**À juger en jouant** : est-ce que je vais où je veux, et laquelle des deux actions donne envie de continuer ?
+**Diagnostic (ton retour)** : le vrai problème de tous les essais, c'est qu'on n'arrive jamais à se mettre en orbite : soit on s'écrase, soit on ne s'accroche pas assez. Cause physique : arriver de loin, c'est avoir assez d'énergie pour repartir ; se mettre en orbite demande d'en perdre. La gravité renforcée ne fait rien perdre : sur des survols, 0 % d'orbite propre (k = 2,5), 55 % d'écrasés. La corde capture, mais tu juges qu'elle a le même problème.
+
+**Orbite imposée (ta proposition, action par défaut)** : à l'appui, on calcule une orbite de Kepler (attraction k·μ) qui passe par la position actuelle, dans le sens de rotation actuel. Ronde si l'on arrive perpendiculairement, ovale si l'on arrive en biais, aplatissement e = |sin(angle d'arrivée)|, borné pour que le point le plus bas reste à 0,15 rayon au-dessus de la surface. On la suit exactement (solution analytique) jusqu'au lâcher. Taille au choix : distance actuelle (demi-grand axe = r) ou vitesse d'arrivée. Si l'orbite traverse une autre planète, elle se casse.
+- Banc : position continue à l'appui (10⁻¹² px), trajectoire = ellipse calculée (10⁻¹³), jamais sous la surface, sens gardé (800 appuis).
+- Survols : 0 écrasé après l'appui, mais 96 % d'orbites ovales (on arrive surtout en biais) ; point le plus éloigné médian 9,7 rayons (max 16,6) en mode distance, 20,7 (max 51) en mode vitesse.
+- Depuis l'orbite de départ en mode distance : on passe de 188 à 298 px/s sur le cercle, 221 px/s une fois sorti. En mode vitesse, jusqu'à 368 px/s.
+- Contrôle : 40 % des essais touchent une planète (mode distance), le meilleur score des quatre actions, mais 10 planètes atteignables seulement.
+
+**À juger en jouant** : est-ce que l'orbite imposée donne la sensation de « se mettre en orbite », et est-ce que je vais où je veux ?
 
 ## 9. Ce qui reste à faire
 

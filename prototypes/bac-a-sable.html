@@ -34,9 +34,13 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 <div class="set" id="set" hidden>
   <div>
     <div class="note" style="margin-bottom:6px">Ce que fait « tenir »</div>
-    <div class="seg"><button id="a-grav" aria-pressed="true">Gravité renforcée</button><button id="a-corde" aria-pressed="false">Corde</button></div>
+    <div class="seg"><button id="a-orb" aria-pressed="true">Orbite imposée</button><button id="a-grav" aria-pressed="false">Gravité ×k</button><button id="a-corde" aria-pressed="false">Corde</button></div>
   </div>
-  <label id="l-k"><span class="row"><span>Gravité de la planète tenue</span><span id="v-k"></span></span><input id="s-k" type="range" min="1.2" max="5" step="0.1"></label>
+  <div id="l-taille">
+    <div class="note" style="margin-bottom:6px">Taille de l'orbite</div>
+    <div class="seg"><button id="t-dist" aria-pressed="true">Distance actuelle</button><button id="t-vit" aria-pressed="false">Vitesse d'arrivée</button></div>
+  </div>
+  <label id="l-k"><span class="row"><span id="t-k">Gravité de la planète tenue</span><span id="v-k"></span></span><input id="s-k" type="range" min="1.2" max="5" step="0.1"></label>
   <label id="l-tr" hidden><span class="row"><span>Vitesse du treuil</span><span id="v-tr"></span></span><input id="s-tr" type="range" min="30" max="300" step="10"></label>
   <div>
     <div class="note" style="margin-bottom:6px">Contact avec une planète</div>
@@ -50,7 +54,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 <script>
 // <physique> : aucune dépendance au DOM, testé par bac-a-sable-banc.mjs
 const PHYS = { T: 3, portee1: 5, portee2: 9, dt: 1 / 480, rJoueur: 3 };
-const CFG_DEF = { action: 'gravite', k: 2.5, treuil: 120, choc: 'rebond' };
+const CFG_DEF = { action: 'orbite', k: 2.5, taille: 'distance', marge: 0.15, treuil: 120, choc: 'rebond' };
 
 // Densité constante : une orbite circulaire à 3 rayons dure T secondes, quelle que soit la planète.
 function masse(R) { return (4 * Math.PI ** 2 * (3 * R) ** 3) / PHYS.T ** 2; }
@@ -102,7 +106,53 @@ function creerMonde(seed = 1, cfg = {}, planetes = null) {
   return { planetes, joueur, depart: { ...joueur }, prise: null, t: 0, chocs: 0, cfg: { ...CFG_DEF, ...cfg } };
 }
 
-function facteur(m, p) { return m.prise && m.prise.mode === 'gravite' && m.prise.p === p ? m.cfg.k : 1; }
+function facteur(m, p) { return m.prise && m.prise.mode !== 'corde' && m.prise.p === p ? m.cfg.k : 1; }
+
+// ---- Orbite imposée ----
+// À l'appui, on calcule une orbite de Kepler (attraction k·μ) qui passe par la position actuelle,
+// dans le sens de rotation actuel : un cercle si l'on arrive perpendiculairement, une ellipse si
+// l'on arrive en biais. Son point le plus bas reste au-dessus de la surface. Tant qu'on tient,
+// on suit exactement cette orbite (solution analytique, aucune dérive).
+function orbiteImposee(m, p) {
+  const j = m.joueur, K = m.cfg.k * p.mu;
+  const dx = j.x - p.x, dy = j.y - p.y, r = Math.hypot(dx, dy), ux = dx / r, uy = dy / r;
+  const vr0 = j.vx * ux + j.vy * uy, vt0 = j.vy * ux - j.vx * uy, v0 = Math.hypot(j.vx, j.vy);
+  const sens = vt0 >= 0 ? 1 : -1, sortant = vr0 >= 0 ? 1 : -1;
+  const rmin = p.R + PHYS.rJoueur + m.cfg.marge * p.R;
+  // Taille : l'orbite passe à la distance actuelle (demi-grand axe = r), ou dépend de la vitesse d'arrivée.
+  const vEff = m.cfg.taille === 'vitesse' ? v0 : Math.sqrt(K / r);
+  let a = 1 / Math.max(2 / r - (vEff * vEff) / K, 1 / (3 * r));
+  a = Math.max(a, (r + rmin) / 2);
+  // Forme : l'aplatissement vient de l'angle d'arrivée, borné pour passer par r sans toucher la surface.
+  const cosIn = v0 > 1e-9 ? Math.abs(vt0) / v0 : 1;
+  let e = Math.sqrt(Math.max(0, 1 - (r * vEff * cosIn) ** 2 / (K * a)));
+  e = Math.min(Math.max(e, Math.abs(1 - r / a)), 1 - rmin / a);
+  const v = Math.sqrt(K * (2 / r - 1 / a)), h = Math.sqrt(K * a * (1 - e * e));
+  const vt = Math.min(v, h / r), vr = Math.sqrt(Math.max(0, v * v - vt * vt));
+  // Repère où l'on tourne dans le sens trigonométrique (y retourné si besoin).
+  const vxS = sortant * vr * ux - sens * vt * uy, vyS = sortant * vr * uy + sens * vt * ux; // vitesse imposée (écran)
+  const X = dx, Y = sens * dy, VX = vxS, VY = sens * vyS;
+  const vv = VX * VX + VY * VY, rv = X * VX + Y * VY;
+  const ex = ((vv - K / r) * X - rv * VX) / K, ey = ((vv - K / r) * Y - rv * VY) / K;
+  const w = e > 1e-6 ? Math.atan2(ey, ex) : Math.atan2(Y, X);
+  const nu = Math.atan2(Y, X) - w;
+  const E = 2 * Math.atan2(Math.sqrt(1 - e) * Math.sin(nu / 2), Math.sqrt(1 + e) * Math.cos(nu / 2));
+  return { mode: 'orbite', p, a, e, w, sens, M0: E - e * Math.sin(E), n: Math.sqrt(K / a ** 3), tau: 0, v0, rmin };
+}
+
+function pointOrbite(o, E) {
+  const c = Math.cos(E), s = Math.sin(E), b = Math.sqrt(1 - o.e * o.e), d = 1 - o.e * c;
+  const xp = o.a * (c - o.e), yp = o.a * b * s, vxp = (-o.a * o.n * s) / d, vyp = (o.a * o.n * b * c) / d;
+  const cw = Math.cos(o.w), sw = Math.sin(o.w);
+  return { x: o.p.x + xp * cw - yp * sw, y: o.p.y + o.sens * (xp * sw + yp * cw), vx: vxp * cw - vyp * sw, vy: o.sens * (vxp * sw + vyp * cw) };
+}
+
+function suivreOrbite(m) {
+  const o = m.prise, M = o.M0 + o.n * o.tau;
+  let E = o.e > 0.8 ? Math.PI : M;
+  for (let i = 0; i < 12; i++) E -= (E - o.e * Math.sin(E) - M) / (1 - o.e * Math.cos(E));
+  Object.assign(m.joueur, pointOrbite(o, E));
+}
 
 function acceleration(m, x, y) {
   let ax = 0, ay = 0;
@@ -154,6 +204,13 @@ function collisions(m) {
 
 // Verlet vitesse : l'énergie dérive très peu, même sur de longues orbites.
 function pas(m, dt = PHYS.dt) {
+  if (m.prise && m.prise.mode === 'orbite') {
+    m.prise.tau += dt; suivreOrbite(m);
+    // Si l'orbite traverse une autre planète, elle se casse : on repart en vol libre.
+    for (const q of m.planetes) if (q !== m.prise.p && distance(m, q) < q.R + PHYS.rJoueur) { m.prise = null; m.casse = true; collisions(m); break; }
+    m.t += dt;
+    return;
+  }
   const j = m.joueur;
   let [ax, ay] = acceleration(m, j.x, j.y);
   j.vx += (ax * dt) / 2; j.vy += (ay * dt) / 2;
@@ -183,6 +240,7 @@ function appuyer(m) {
   if (m.prise) return false;
   const p = planeteProche(m);
   if (!p) return false;
+  if (m.cfg.action === 'orbite') { m.prise = orbiteImposee(m, p); suivreOrbite(m); return true; }
   m.prise = m.cfg.action === 'corde'
     ? { mode: 'corde', p, L: distance(m, p), L0: distance(m, p), v0: vitesse(m) }
     : { mode: 'gravite', p, v0: vitesse(m) };
@@ -197,11 +255,11 @@ function vitesseSortie(m, p) {
 
 function lacher(m) {
   if (!m.prise) return null;
-  const { p, mode, v0, L0 } = m.prise;
+  const { p, mode, v0, L0, e } = m.prise;
   m.prise = null;
   const j = m.joueur, r = distance(m, p);
   const vt = Math.abs((j.x - p.x) * j.vy - (j.y - p.y) * j.vx) / r; // vitesse de rotation autour de p
-  return { mode, v0, v: vitesse(m), vt, sortie: vitesseSortie(m, p), hauteur: (r - p.R) / p.R, L0, L: r };
+  return { mode, v0, v: vitesse(m), vt, e, sortie: vitesseSortie(m, p), hauteur: (r - p.R) / p.R, L0, L: r };
 }
 
 function energie(m) {
@@ -246,6 +304,11 @@ addEventListener('resize', redim); redim();
 
 const fmt = (v) => (Number.isFinite(v) ? Math.round(v) : '—');
 function texteLacher(i) {
+  if (i.mode === 'orbite') {
+    const forme = i.e < 0.05 ? 'ronde' : `ovale (aplatissement ${i.e.toFixed(2).replace('.', ',')})`;
+    return `Orbite ${forme} : lâché à ${i.hauteur.toFixed(2).replace('.', ',')} rayon de la surface, à ${fmt(i.v)} px/s. `
+      + (Number.isFinite(i.sortie) ? `Hors de l'attraction : ${fmt(i.sortie)} px/s (à l'arrivée : ${fmt(i.v0)}).` : `Encore captif de la planète.`);
+  }
   if (i.mode === 'corde') {
     return `Corde raccourcie de ${fmt(i.L0)} à ${fmt(i.L)} px : rotation ${fmt(i.v0)} → ${fmt(i.vt)} px/s (×${(i.vt / i.v0).toFixed(2).replace('.', ',')}, la loi donne ×${(i.L0 / i.L).toFixed(2).replace('.', ',')}). `
       + (Number.isFinite(i.sortie) ? `Hors de l'attraction : ${fmt(i.sortie)} px/s.` : `Encore captif de la planète.`);
@@ -268,21 +331,31 @@ $('b-back').addEventListener('click', () => { revenir(monde); trace = []; });
 $('b-set').addEventListener('click', () => { const o = $('set').hidden; $('set').hidden = !o; $('b-set').setAttribute('aria-expanded', String(o)); });
 
 function syncReglages() {
+  $('a-orb').setAttribute('aria-pressed', String(cfg.action === 'orbite'));
   $('a-grav').setAttribute('aria-pressed', String(cfg.action === 'gravite'));
+  $('t-dist').setAttribute('aria-pressed', String(cfg.taille === 'distance'));
+  $('t-vit').setAttribute('aria-pressed', String(cfg.taille === 'vitesse'));
+  $('l-taille').hidden = cfg.action !== 'orbite';
+  $('t-k').textContent = cfg.action === 'orbite' ? "Attraction de l'orbite" : 'Gravité de la planète tenue';
   $('a-corde').setAttribute('aria-pressed', String(cfg.action === 'corde'));
   $('c-reb').setAttribute('aria-pressed', String(cfg.choc === 'rebond'));
   $('c-gli').setAttribute('aria-pressed', String(cfg.choc === 'glisse'));
-  $('l-k').hidden = cfg.action !== 'gravite'; $('l-tr').hidden = cfg.action !== 'corde';
+  $('l-k').hidden = cfg.action === 'corde'; $('l-tr').hidden = cfg.action !== 'corde';
   $('s-k').value = cfg.k; $('v-k').textContent = '×' + String(cfg.k).replace('.', ',');
   $('s-tr').value = cfg.treuil; $('v-tr').textContent = cfg.treuil + ' px/s';
-  $('explic').textContent = cfg.action === 'gravite'
+  $('explic').textContent = cfg.action === 'orbite'
+    ? `En tenant, on se place sur une orbite qui passe par sa position : un cercle si l'on arrive perpendiculairement à la planète, une ellipse si l'on arrive en biais (jamais sous la surface). On la suit exactement jusqu'au lâcher. ${cfg.taille === 'distance' ? "Sa taille vient de la distance à la planète." : "Sa taille vient de la vitesse d'arrivée : plus on arrive vite, plus elle est grande."} Elle tourne comme si la planète attirait ${String(cfg.k).replace('.', ',')} fois plus fort.`
+    : cfg.action === 'gravite'
     ? `En tenant, la planète attire ${String(cfg.k).replace('.', ',')} fois plus fort. On tombe dans un puits plus profond que celui dont on ressort : plus on lâche près de la surface, plus on garde de vitesse.`
     : `En tenant, une corde s'attache à la planète et le treuil la raccourcit. Comme une patineuse qui ramène les bras, on tourne plus vite quand la corde raccourcit : vitesse × (longueur de départ / longueur finale).`;
-  $('mode').textContent = cfg.action === 'gravite' ? `Tenir : gravité ×${String(cfg.k).replace('.', ',')}` : `Tenir : corde, treuil ${cfg.treuil} px/s`;
+  $('mode').textContent = cfg.action === 'orbite' ? `Tenir : orbite imposée (${cfg.taille === 'distance' ? 'distance' : 'vitesse'}), ×${String(cfg.k).replace('.', ',')}` : cfg.action === 'gravite' ? `Tenir : gravité ×${String(cfg.k).replace('.', ',')}` : `Tenir : corde, treuil ${cfg.treuil} px/s`;
   Object.assign(monde.cfg, cfg);
   try { localStorage.setItem('orbite-bac-cfg', JSON.stringify(cfg)); } catch {}
 }
 const choisir = (cle, val) => () => { if (monde.prise) { lacher(monde); tenir = false; } cfg[cle] = val; syncReglages(); };
+$('a-orb').addEventListener('click', choisir('action', 'orbite'));
+$('t-dist').addEventListener('click', choisir('taille', 'distance'));
+$('t-vit').addEventListener('click', choisir('taille', 'vitesse'));
 $('a-grav').addEventListener('click', choisir('action', 'gravite'));
 $('a-corde').addEventListener('click', choisir('action', 'corde'));
 $('c-reb').addEventListener('click', choisir('choc', 'rebond'));
@@ -325,6 +398,12 @@ function dessiner() {
     ctx.fillStyle = 'rgba(255,255,255,.55)';
     for (let i = 0; i < pts.length; i += 48) { ctx.beginPath(); ctx.arc(pts[i], pts[i + 1], 1.6 / s, 0, 7); ctx.fill(); }
   }
+  if (monde.prise && monde.prise.mode === 'orbite') {
+    const o = monde.prise; ctx.strokeStyle = `hsla(${o.p.teinte},80%,70%,.55)`; ctx.lineWidth = 1.5 / s; ctx.beginPath();
+    for (let i = 0; i <= 96; i++) { const q = pointOrbite(o, (i / 96) * 2 * Math.PI); i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y); }
+    ctx.stroke();
+  }
+  if (monde.casse) { monde.casse = false; $('info').textContent = "Orbite cassée : elle traversait une autre planète."; }
   if (monde.prise && monde.prise.mode === 'corde') {
     const p = monde.prise.p, tendue = distance(monde, p) >= monde.prise.L - 0.5;
     ctx.strokeStyle = tendue ? '#cbf35a' : 'rgba(203,243,90,.4)'; ctx.lineWidth = 2 / s;
