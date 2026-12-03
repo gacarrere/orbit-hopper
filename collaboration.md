@@ -237,6 +237,9 @@ Tout se lance avec `node <fichier>` (Node 20+), sans dépendance.
 
 **Version de référence (ton verdict : « super, j'aime beaucoup beaucoup »)** : commit `c0cce96`. Orbite imposée en mode distance, attraction ×2,5, corde à 20 rayons, s'accrocher ne ralentit jamais, monde de 28 planètes. Tout changement futur se compare à cette version, un seul réglage à la fois.
 
+**Planète cible (ta demande : « vas-y pour la planète cible »)** : seul ajout par rapport à `c0cce96`, sans score ni chrono. Une planète entourée d'un anneau jaune ; on l'atteint en s'y accrochant. Elle est tirée entre 1 000 et 1 600 px de la planète d'où l'on part (les voisines sont à ~620 px, donc 2 à 3 voisines plus loin), jamais une planète déjà atteinte. Une flèche jaune au bord de l'écran indique sa direction et sa distance quand elle est hors champ. Le message donne le nombre de sauts. La physique est inchangée.
+Mesure au banc avec un joueur « idéal » (il essaie tous les instants de lâcher, au pas de 40 ms) : 12 cibles atteintes sur 12, médiane 2 sauts, maximum 4. Fenêtre du bon moment pour lâcher : médiane 280 ms, un quart des sauts sous 80 ms, trois quarts sous 600 ms. C'est le chiffre à surveiller : sous ~150 ms, viser devient de la chance. Le banc prend maintenant ~4 min. Banc 19/19.
+
 ## 9. Ce qui reste à faire
 
 ### Immédiat

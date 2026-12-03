@@ -8,9 +8,9 @@ import path from 'node:path';
 
 const html = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'bac-a-sable.html'), 'utf8');
 const code = html.slice(html.indexOf('// <physique>'), html.indexOf('// </physique>'));
-const ctx = { Math, Float64Array, Object, Infinity, NaN, Number };
+const ctx = { Math, Float64Array, Object, Infinity, NaN, Number, Set };
 vm.createContext(ctx);
-vm.runInContext(code + '\nglobalThis.P = { PHYS, creerMonde, planete, pas, appuyer, lacher, energie, potentiel, vitesse, distance, revenir, prediction, pointOrbite, planeteProche };', ctx);
+vm.runInContext(code + '\nglobalThis.P = { CIBLE, PHYS, creerMonde, planete, pas, appuyer, lacher, energie, potentiel, vitesse, distance, revenir, prediction, pointOrbite, planeteProche };', ctx);
 const P = ctx.P;
 const DT = P.PHYS.dt;
 
@@ -226,6 +226,67 @@ for (const [nom, cfg] of [['Sans appuyer', null], ...modes, ['Corde, treuil 30',
   apo.sort((x, y) => x - y);
   const extra = apo.length ? ` · point le plus éloigné : médiane ${apo[apo.length >> 1].toFixed(1).replace('.', ',')} rayons, max ${apo[apo.length - 1].toFixed(1).replace('.', ',')}` : '';
   lignes.push(`${nom.padEnd(32)} ${Object.entries(compte).map(([k, c]) => `${k} ${Math.round(100 * c / n)} %`).join(' · ')}${extra}`);
+}
+
+// ---------- Cible ----------
+// Un joueur « idéal » : à chaque saut, il essaie tous les instants de lâcher sur un tour (pas de 40 ms)
+// et garde celui qui l'accroche le plus près de la cible. En vol, il appuie dès qu'une autre planète
+// est à portée et qu'il en est à moins de 6 rayons, ou qu'il commence à s'en éloigner.
+// On mesure les sauts par cible, et la fenêtre de lâcher : combien de temps dure le bon moment.
+lignes.push('', '— Cible (joueur idéal, mondes 1 et 2, 6 cibles successives chacun) —');
+{
+  const photo = (m) => ({ j: { ...m.joueur }, prise: m.prise && { ...m.prise }, t: m.t, chocs: m.chocs, sauts: m.sauts, cible: m.cible, vis: new Set(m.visitees), att: m.atteintes.length, rs: null });
+  const remettre = (m, f) => { Object.assign(m.joueur, f.j); m.prise = f.prise && { ...f.prise }; m.t = f.t; m.chocs = f.chocs; m.sauts = f.sauts; m.cible = f.cible; m.visitees = new Set(f.vis); m.atteintes.length = f.att; };
+  // Vol après lâcher : on appuie dès qu'une autre planète est à portée ET (proche < 6R ou on s'en éloigne).
+  function vol(m, depuis, duree = 4) {
+    for (let t = 0; t < duree; t += DT) {
+      const c0 = m.chocs; P.pas(m); if (m.chocs !== c0) return { choc: true };
+      const q = P.planeteProche(m); if (!q || q === depuis) continue;
+      const r = P.distance(m, q), vr = ((m.joueur.x - q.x) * m.joueur.vx + (m.joueur.y - q.y) * m.joueur.vy) / r;
+      if (r / q.R < 6 || vr > 0) { P.appuyer(m); return { q, t }; }
+    }
+    return { rien: true };
+  }
+  const dC = (m, q) => Math.hypot(q.x - m.cible.x, q.y - m.cible.y);
+  // Un saut « idéal » : on essaie tous les instants de lâcher sur un tour, on garde celui qui mène le plus près de la cible.
+  function saut(m) {
+    const o = m.prise, depuis = o.p, periode = 2 * Math.PI / o.n, f0 = photo(m);
+    let best = null; const sc = [];
+    for (let tau = 0; tau < periode; tau += 0.04) {
+      remettre(m, f0);
+      for (let t = 0; t < tau; t += DT) P.pas(m);
+      if (!m.prise) { sc.push(Infinity); continue; } // orbite cassée
+      P.lacher(m); const cibleAvant = m.cible; const r = vol(m, depuis);
+      if (!r.q) { sc.push(Infinity); continue; }
+      const score = r.q === cibleAvant ? -1 : Math.hypot(r.q.x - cibleAvant.x, r.q.y - cibleAvant.y);
+      sc.push(score);
+      if (!best || score < best.score - 1 || (Math.abs(score - best.score) <= 1 && tau + r.t < best.tt)) best = { score, tau, tt: tau + r.t };
+    }
+    remettre(m, f0);
+    if (!best) return false;
+    const i0 = Math.round(best.tau / 0.04); let a = i0, b = i0;
+    while (a > 0 && Math.abs(sc[a - 1] - best.score) <= 1) a--;
+    while (b < sc.length - 1 && Math.abs(sc[b + 1] - best.score) <= 1) b++;
+    fen.push((b - a + 1) * 40);
+    bons.push(sc.filter((x) => x === -1).length / sc.length);
+    for (let t = 0; t < best.tau; t += DT) P.pas(m);
+    P.lacher(m); vol(m, depuis); return !!m.prise;
+  }
+  const fen = [], bons = [], res = []; let echecs = 0;
+  for (const seed of [1, 2]) {
+    const m = P.creerMonde(seed); P.appuyer(m);
+    for (let k = 0; k < 6; k++) {
+      const n0 = m.atteintes.length; let ok = false;
+      for (let s = 0; s < 10 && saut(m); s++) if (m.atteintes.length > n0) { ok = true; break; }
+      if (!ok) { echecs++; break; }
+      res.push(m.atteintes.at(-1).sauts);
+    }
+  }
+  const q = (t, f) => t[Math.min(t.length - 1, Math.floor(f * t.length))];
+  res.sort((a, b) => a - b); fen.sort((a, b) => a - b);
+  const d = P.CIBLE;
+  note(echecs === 0, `Toutes les cibles (${d.min}–${d.max} px) atteintes en 10 sauts max`, `${res.length}/12 · sauts par cible : médiane ${q(res, 0.5)}, max ${res.at(-1)} (${res.join(', ')})`);
+  lignes.push(`Fenêtre de lâcher du meilleur saut : quart des sauts sous ${q(fen, 0.25)} ms, médiane ${q(fen, 0.5)} ms, trois quarts sous ${q(fen, 0.75)} ms (min ${fen[0]}, max ${fen.at(-1)})`);
 }
 
 console.log(lignes.join('\n'));
