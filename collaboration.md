@@ -206,6 +206,12 @@ Tout se lance avec `node <fichier>` (Node 20+), sans dépendance.
 - Depuis l'orbite de départ en mode distance : on passe de 188 à 298 px/s sur le cercle, 221 px/s une fois sorti. En mode vitesse, jusqu'à 368 px/s.
 - Contrôle : 40 % des essais touchent une planète (mode distance), le meilleur score des quatre actions, mais 10 planètes atteignables seulement.
 
+**Zones mortes (ton retour : « trop loin des planètes, je dérive »)** : mesuré, 60 % du monde était hors de portée de toute gravité (28 planètes seulement, écart 3R+9R' plus grand que la portée de 9 rayons), et 100 % des lâchers depuis le départ y finissaient en 1,2 s (médiane). Corrections :
+- monde rempli jusqu'à saturation avec un écart réduit à 3R+6R' (9 rayons gardés autour de la planète de départ, dont l'orbite reste stable sans tenir) : environ 170 planètes, 0,2 à 0,5 % de zones hors de portée ;
+- tenir accroche toujours la planète la plus proche, même hors de portée de sa gravité : on ne peut plus dériver sans recours ;
+- grille spatiale : 10 s de jeu calculées en 24 ms, 60 i/s dans le navigateur.
+- Résultat : 0 % des lâchers passent plus d'1 s hors de portée ; 96 % des sauts depuis le départ atteignent une planète en mode distance.
+
 **À juger en jouant** : est-ce que l'orbite imposée donne la sensation de « se mettre en orbite », et est-ce que je vais où je veux ?
 
 ## 9. Ce qui reste à faire

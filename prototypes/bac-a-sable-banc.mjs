@@ -10,7 +10,7 @@ const html = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pat
 const code = html.slice(html.indexOf('// <physique>'), html.indexOf('// </physique>'));
 const ctx = { Math, Float64Array, Object, Infinity, NaN, Number };
 vm.createContext(ctx);
-vm.runInContext(code + '\nglobalThis.P = { PHYS, creerMonde, planete, pas, appuyer, lacher, energie, potentiel, vitesse, distance, revenir, prediction, pointOrbite };', ctx);
+vm.runInContext(code + '\nglobalThis.P = { PHYS, creerMonde, planete, pas, appuyer, lacher, energie, potentiel, vitesse, distance, revenir, prediction, pointOrbite, aPortee, MONDE };', ctx);
 const P = ctx.P;
 const DT = P.PHYS.dt;
 
@@ -119,7 +119,22 @@ for (const choc of ['rebond', 'glisse']) {
   note(cercles === 3, 'Arrivée perpendiculaire = orbite ronde', `${cercles} / 3`);
 }
 
-// 8. Départ stable dans 100 mondes : sans rien faire, on reste sur l'orbite de départ 60 s
+// 8. Couverture : tout point du monde est à portée de gravité d'une planète
+{
+  const res = [];
+  let pireHors = 0;
+  for (const seed of [1, 2, 3]) {
+    const m = P.creerMonde(seed); let hors = 0, n = 0;
+    for (let x = -P.MONDE.rayon + 200; x <= P.MONDE.rayon - 200; x += 40) for (let y = -P.MONDE.rayon + 200; y <= P.MONDE.rayon - 200; y += 40) {
+      if (Math.hypot(x, y) > P.MONDE.rayon - 200) continue; n++;
+      m.joueur.x = x; m.joueur.y = y; if (!P.aPortee(m)) hors++;
+    }
+    pireHors = Math.max(pireHors, hors / n); res.push(`${m.planetes.length} planètes, ${(100 * hors / n).toFixed(1).replace('.', ',')} % hors de portée`);
+  }
+  note(pireHors < 0.01, 'Monde : zones hors de portée de toute gravité (3 mondes)', res.join(' ; '));
+}
+
+// 9. Départ stable dans 100 mondes : sans rien faire, on reste sur l'orbite de départ 60 s
 {
   let stables = 0;
   for (let s = 1; s <= 100; s++) {
@@ -202,6 +217,18 @@ for (const [nom, cfg] of [['Sans appuyer', null], ...modes, ['Corde, treuil 30',
   apo.sort((x, y) => x - y);
   const extra = apo.length ? ` · point le plus éloigné : médiane ${apo[apo.length >> 1].toFixed(1).replace('.', ',')} rayons, max ${apo[apo.length - 1].toFixed(1).replace('.', ',')}` : '';
   lignes.push(`${nom.padEnd(32)} ${Object.entries(compte).map(([k, c]) => `${k} ${Math.round(100 * c / n)} %`).join(' · ')}${extra}`);
+}
+
+// Dérive : après un lâcher depuis le départ, combien de temps passe-t-on hors de portée de toute gravité ?
+lignes.push('', '— Dérive (lâchers depuis le départ, orbite imposée, 6 s de vol libre) —');
+for (const taille of ['distance', 'vitesse']) {
+  let perdus = 0, tot = 0;
+  for (let att = 0; att < 3; att += 0.1) for (let ten = 0.05; ten <= 1.5; ten += 0.1) {
+    const m = P.creerMonde(1, { action: 'orbite', taille }); run(m, att); P.appuyer(m); run(m, ten); P.lacher(m); tot++;
+    let dehors = 0; for (let t = 0; t < 6; t += DT) { P.pas(m); if (!P.aPortee(m)) dehors += DT; }
+    if (dehors > 1) perdus++;
+  }
+  lignes.push(`Orbite imposée (${taille})`.padEnd(32) + ` ${Math.round(100 * perdus / tot)} % des lâchers passent plus d'1 s hors de portée de toute gravité`);
 }
 
 console.log(lignes.join('\n'));

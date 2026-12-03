@@ -88,22 +88,46 @@ function rngGraine(seed) {
 }
 function planete(x, y, R, teinte) { return { x, y, R, mu: masse(R), teinte }; }
 
-// Monde : planètes fixes. Espacement choisi pour que l'orbite à 3 rayons de chaque planète
-// soit hors de portée de toutes les autres (elle reste donc parfaitement stable).
+// Monde : planètes fixes, placées jusqu'à saturation dans un disque de 2 400 px, pour que tout point
+// soit à portée de gravité d'une planète. Autour de la planète de départ, l'écart est plus grand :
+// son orbite à 3 rayons est hors de portée des autres et reste stable sans tenir.
+const MONDE = { rayon: 2400, essais: 30000, case: 450 };
+function ecartMin(q, R, depart) {
+  const f = depart ? 9 : 6;
+  return Math.max(3 * q.R + f * R, 3 * R + f * q.R) + 20;
+}
+const CACHE_MONDES = new Map(); // les planètes ne changent pas pour une graine donnée
 function creerMonde(seed = 1, cfg = {}, planetes = null) {
   const rnd = rngGraine(seed);
-  if (!planetes) {
+  if (!planetes && CACHE_MONDES.has(seed)) planetes = CACHE_MONDES.get(seed);
+  else if (!planetes) {
     planetes = [planete(0, 0, 30, 200)];
-    for (let essai = 0; planetes.length < 28 && essai < 6000; essai++) {
-      const R = 18 + rnd() * 30, ang = rnd() * 2 * Math.PI, d = Math.sqrt(rnd()) * 2400;
-      const x = Math.cos(ang) * d, y = Math.sin(ang) * d;
-      const libre = planetes.every((q) => Math.hypot(q.x - x, q.y - y) >= Math.max(3 * q.R + 9 * R, 3 * R + 9 * q.R) + 20);
-      if (libre) planetes.push(planete(x, y, R, Math.floor(rnd() * 360)));
+    for (let essai = 0; essai < MONDE.essais; essai++) {
+      const R = 18 + rnd() * 30, ang = rnd() * 2 * Math.PI, d = Math.sqrt(rnd()) * MONDE.rayon;
+      const x = Math.cos(ang) * d, y = Math.sin(ang) * d, teinte = Math.floor(rnd() * 360);
+      if (planetes.every((q, i) => Math.hypot(q.x - x, q.y - y) >= ecartMin(q, R, i === 0))) planetes.push(planete(x, y, R, teinte));
     }
+    CACHE_MONDES.set(seed, planetes);
+  }
+  // Grille : la gravité porte au plus à 9 × 48 = 432 px, donc les 9 cases autour suffisent.
+  const grille = new Map();
+  for (const p of planetes) {
+    const k = Math.floor(p.x / MONDE.case) + ',' + Math.floor(p.y / MONDE.case);
+    if (!grille.has(k)) grille.set(k, []);
+    grille.get(k).push(p);
   }
   const p0 = planetes[0], r0 = 3 * p0.R;
   const joueur = { x: p0.x, y: p0.y - r0, vx: Math.sqrt(p0.mu / r0), vy: 0 };
-  return { planetes, joueur, depart: { ...joueur }, prise: null, t: 0, chocs: 0, cfg: { ...CFG_DEF, ...cfg } };
+  return { planetes, grille, joueur, depart: { ...joueur }, prise: null, t: 0, chocs: 0, cfg: { ...CFG_DEF, ...cfg } };
+}
+function voisines(m, x, y) {
+  const cx = Math.floor(x / MONDE.case), cy = Math.floor(y / MONDE.case);
+  const cle = cx + ',' + cy;
+  if (m.voisCle === cle) return m.vois;
+  const res = [];
+  for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const l = m.grille.get(cx + i + ',' + (cy + j)); if (l) for (const p of l) res.push(p); }
+  m.voisCle = cle; m.vois = res;
+  return res;
 }
 
 function facteur(m, p) { return m.prise && m.prise.mode !== 'corde' && m.prise.p === p ? m.cfg.k : 1; }
@@ -156,7 +180,7 @@ function suivreOrbite(m) {
 
 function acceleration(m, x, y) {
   let ax = 0, ay = 0;
-  for (const p of m.planetes) {
+  for (const p of voisines(m, x, y)) {
     const dx = p.x - x, dy = p.y - y, r2 = dx * dx + dy * dy, r = Math.sqrt(r2), u = r / p.R;
     if (u >= PHYS.portee2) continue;
     const a = (facteur(m, p) * p.mu * attenuation(u)) / r2;
@@ -184,7 +208,7 @@ function tendreCorde(m, dt) {
 // Contact : rebond élastique ou glissade, les deux gardent la norme de la vitesse.
 function collisions(m) {
   const j = m.joueur;
-  for (const p of m.planetes) {
+  for (const p of voisines(m, j.x, j.y)) {
     const dx = j.x - p.x, dy = j.y - p.y, r = Math.hypot(dx, dy), rmin = p.R + PHYS.rJoueur;
     if (r >= rmin) continue;
     const ux = dx / r, uy = dy / r;
@@ -207,7 +231,7 @@ function pas(m, dt = PHYS.dt) {
   if (m.prise && m.prise.mode === 'orbite') {
     m.prise.tau += dt; suivreOrbite(m);
     // Si l'orbite traverse une autre planète, elle se casse : on repart en vol libre.
-    for (const q of m.planetes) if (q !== m.prise.p && distance(m, q) < q.R + PHYS.rJoueur) { m.prise = null; m.casse = true; collisions(m); break; }
+    for (const q of voisines(m, m.joueur.x, m.joueur.y)) if (q !== m.prise.p && distance(m, q) < q.R + PHYS.rJoueur) { m.prise = null; m.casse = true; collisions(m); break; }
     m.t += dt;
     return;
   }
@@ -225,16 +249,17 @@ function pas(m, dt = PHYS.dt) {
 function distance(m, p) { return Math.hypot(m.joueur.x - p.x, m.joueur.y - p.y); }
 function vitesse(m) { return Math.hypot(m.joueur.vx, m.joueur.vy); }
 
-// Planète dont la surface est la plus proche, parmi celles dont la gravité nous atteint.
+// Planète dont la surface est la plus proche, à n'importe quelle distance : tenir accroche toujours.
 function planeteProche(m) {
   let best = null, bd = Infinity;
   for (const p of m.planetes) {
-    const r = distance(m, p);
-    if (r / p.R >= PHYS.portee2) continue;
-    if (r - p.R < bd) { bd = r - p.R; best = p; }
+    const d = distance(m, p) - p.R;
+    if (d < bd) { bd = d; best = p; }
   }
   return best;
 }
+// La gravité d'au moins une planète nous atteint-elle ?
+function aPortee(m) { return voisines(m, m.joueur.x, m.joueur.y).some((p) => distance(m, p) / p.R < PHYS.portee2); }
 
 function appuyer(m) {
   if (m.prise) return false;
