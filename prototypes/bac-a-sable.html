@@ -41,6 +41,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
     <div class="seg"><button id="t-dist" aria-pressed="true">Distance actuelle</button><button id="t-vit" aria-pressed="false">Vitesse d'arrivée</button></div>
   </div>
   <label><span class="row"><span>Portée de l'accroche</span><span id="v-portee"></span></span><input id="s-portee" type="range" min="9" max="30" step="1"></label>
+  <label id="l-loin"><span class="row"><span>Ralentissement au loin</span><span id="v-loin"></span></span><input id="s-loin" type="range" min="0" max="1" step="0.05"></label>
   <label id="l-k"><span class="row"><span id="t-k">Gravité de la planète tenue</span><span id="v-k"></span></span><input id="s-k" type="range" min="1.2" max="5" step="0.1"></label>
   <label id="l-tr" hidden><span class="row"><span>Vitesse du treuil</span><span id="v-tr"></span></span><input id="s-tr" type="range" min="30" max="300" step="10"></label>
   <div>
@@ -55,7 +56,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 <script>
 // <physique> : aucune dépendance au DOM, testé par bac-a-sable-banc.mjs
 const PHYS = { T: 3, portee1: 5, portee2: 9, dt: 1 / 480, rJoueur: 3 };
-const CFG_DEF = { action: 'orbite', portee: 20, k: 2.5, taille: 'distance', marge: 0.15, treuil: 120, choc: 'rebond' };
+const CFG_DEF = { action: 'orbite', portee: 20, k: 2.5, taille: 'distance', marge: 0.15, treuil: 120, choc: 'rebond', loin: 0.5 };
 
 // Densité constante : une orbite circulaire à 3 rayons dure T secondes, quelle que soit la planète.
 function masse(R) { return (4 * Math.PI ** 2 * (3 * R) ** 3) / PHYS.T ** 2; }
@@ -168,7 +169,25 @@ function orbiteImposee(m, p) {
   const w = e > 1e-6 ? Math.atan2(ey, ex) : Math.atan2(Y, X);
   const nu = Math.atan2(Y, X) - w;
   const E = 2 * Math.atan2(Math.sqrt(1 - e) * Math.sin(nu / 2), Math.sqrt(1 + e) * Math.cos(nu / 2));
-  return { mode: 'orbite', p, a, e, w, sens, K, M0: E - e * Math.sin(E), n: Math.sqrt(K / a ** 3), tau: 0, v0, rmin };
+  const o = { mode: 'orbite', p, a, e, w, sens, K, M0: E - e * Math.sin(E), n: Math.sqrt(K / a ** 3), tau: 0, v0, rmin,
+    E, vRef: v, loin: m.cfg.loin };
+  o.periode = o.loin >= 1 ? (2 * Math.PI) / o.n : periodeLissee(o);
+  return o;
+}
+
+// ---- Ralentissement au loin ----
+// Sur une orbite de Kepler, on va bien moins vite au point lointain qu'au point proche. Le réglage
+// « loin » (s, de 0 à 1) garde exactement le même ovale mais adoucit cet écart : la vitesse le long
+// de l'ovale vaut v_accroche × (v_Kepler / v_accroche)^s. s = 1 : Kepler pur ; s = 0 : vitesse
+// constante. Au point d'accroche, la vitesse est la même quel que soit s.
+function vKepler(o, E) { const r = o.a * (1 - o.e * Math.cos(E)); return Math.sqrt(o.K * Math.max(2 / r - 1 / o.a, 0)); }
+function vLissee(o, E) { return o.vRef * (vKepler(o, E) / o.vRef) ** o.loin; }
+// dE/dt : vitesse voulue divisée par la longueur d'ovale parcourue par unité de E.
+function dEdt(o, E) { const c = Math.cos(E); return vLissee(o, E) / (o.a * Math.sqrt(1 - o.e * o.e * c * c)); }
+function periodeLissee(o) {
+  const N = 256; let T = 0;
+  for (let i = 0; i < N; i++) T += 1 / dEdt(o, ((i + 0.5) / N) * 2 * Math.PI);
+  return (T * 2 * Math.PI) / N;
 }
 
 function pointOrbite(o, E) {
@@ -193,9 +212,16 @@ function anomalie(M, e) {
   return E;
 }
 
-function suivreOrbite(m) {
+function suivreOrbite(m, dt = 0) {
   const o = m.prise;
-  Object.assign(m.joueur, pointOrbite(o, anomalie(o.M0 + o.n * o.tau, o.e)));
+  if (o.loin >= 1) { Object.assign(m.joueur, pointOrbite(o, anomalie(o.M0 + o.n * o.tau, o.e))); return; }
+  if (dt > 0) { // Runge-Kutta 4 sur E : on reste exactement sur l'ovale, seule la cadence est intégrée
+    const k1 = dEdt(o, o.E), k2 = dEdt(o, o.E + (k1 * dt) / 2), k3 = dEdt(o, o.E + (k2 * dt) / 2), k4 = dEdt(o, o.E + k3 * dt);
+    o.E += ((k1 + 2 * k2 + 2 * k3 + k4) * dt) / 6;
+  }
+  const q = pointOrbite(o, o.E), f = vLissee(o, o.E) / Math.hypot(q.vx, q.vy);
+  q.vx *= f; q.vy *= f;
+  Object.assign(m.joueur, q);
 }
 
 function acceleration(m, x, y) {
@@ -249,7 +275,7 @@ function collisions(m) {
 // Verlet vitesse : l'énergie dérive très peu, même sur de longues orbites.
 function pas(m, dt = PHYS.dt) {
   if (m.prise && m.prise.mode === 'orbite') {
-    m.prise.tau += dt; suivreOrbite(m);
+    m.prise.tau += dt; suivreOrbite(m, dt);
     // Si l'orbite traverse une autre planète, elle se casse : on repart en vol libre.
     for (const q of m.planetes) if (q !== m.prise.p && distance(m, q) < q.R + PHYS.rJoueur) { m.prise = null; m.casse = true; collisions(m); break; }
     m.t += dt;
@@ -336,7 +362,7 @@ function prediction(m, duree = 1.6, dt = PHYS.dt) {
 const $ = (id) => document.getElementById(id);
 const cv = $('cv'), ctx = cv.getContext('2d');
 let cfg = { ...CFG_DEF };
-try { Object.assign(cfg, JSON.parse(localStorage.getItem('orbite-bac-cfg4') || '{}')); } catch {}
+try { Object.assign(cfg, JSON.parse(localStorage.getItem('orbite-bac-cfg5') || '{}')); } catch {}
 let monde = creerMonde(1, cfg), voirPred = true, tenir = false, trace = [], dernier = null;
 const ciel = (() => { const r = rngGraine(7), s = []; for (let i = 0; i < 260; i++) s.push({ x: r() * 4000 - 2000, y: r() * 4000 - 2000, z: 0.15 + r() * 0.5, a: 0.25 + r() * 0.5 }); return s; })();
 
@@ -394,17 +420,19 @@ function syncReglages() {
   $('c-reb').setAttribute('aria-pressed', String(cfg.choc === 'rebond'));
   $('c-gli').setAttribute('aria-pressed', String(cfg.choc === 'glisse'));
   $('l-k').hidden = cfg.action === 'corde'; $('l-tr').hidden = cfg.action !== 'corde';
+  $('l-loin').hidden = cfg.action !== 'orbite';
+  $('s-loin').value = cfg.loin; $('v-loin').textContent = cfg.loin >= 1 ? '100 % (Kepler)' : cfg.loin <= 0 ? '0 % (vitesse constante)' : Math.round(cfg.loin * 100) + ' %';
   $('s-portee').value = cfg.portee; $('v-portee').textContent = cfg.portee + ' rayons';
   $('s-k').value = cfg.k; $('v-k').textContent = '×' + String(cfg.k).replace('.', ',');
   $('s-tr').value = cfg.treuil; $('v-tr').textContent = cfg.treuil + ' px/s';
   $('explic').textContent = cfg.action === 'orbite'
-    ? `En tenant, on se place sur une orbite qui passe par sa position : un cercle si l'on arrive perpendiculairement à la planète, une ellipse si l'on arrive en biais (jamais sous la surface). On la suit exactement jusqu'au lâcher. ${cfg.taille === 'distance' ? "Sa taille vient de la distance à la planète." : "Sa taille vient de la vitesse d'arrivée : plus on arrive vite, plus elle est grande."} Elle tourne comme si la planète attirait ${String(cfg.k).replace('.', ',')} fois plus fort.`
+    ? `En tenant, on se place sur une orbite qui passe par sa position : un cercle si l'on arrive perpendiculairement à la planète, une ellipse si l'on arrive en biais (jamais sous la surface). On la suit exactement jusqu'au lâcher. ${cfg.loin >= 1 ? "Comme une vraie orbite, on va bien moins vite au point lointain." : cfg.loin <= 0 ? "On la parcourt à vitesse constante." : `Au point lointain, on ralentit moins qu'une vraie orbite (${Math.round(cfg.loin * 100)} % de l'écart de Kepler, en échelle logarithmique).`} ${cfg.taille === 'distance' ? "Sa taille vient de la distance à la planète." : "Sa taille vient de la vitesse d'arrivée : plus on arrive vite, plus elle est grande."} Elle tourne comme si la planète attirait ${String(cfg.k).replace('.', ',')} fois plus fort.`
     : cfg.action === 'gravite'
     ? `En tenant, la planète attire ${String(cfg.k).replace('.', ',')} fois plus fort. On tombe dans un puits plus profond que celui dont on ressort : plus on lâche près de la surface, plus on garde de vitesse.`
     : `En tenant, une corde s'attache à la planète et le treuil la raccourcit. Comme une patineuse qui ramène les bras, on tourne plus vite quand la corde raccourcit : vitesse × (longueur de départ / longueur finale).`;
   $('mode').textContent = cfg.action === 'orbite' ? `Tenir : orbite imposée (${cfg.taille === 'distance' ? 'distance' : 'vitesse'}), ×${String(cfg.k).replace('.', ',')}` : cfg.action === 'gravite' ? `Tenir : gravité ×${String(cfg.k).replace('.', ',')}` : `Tenir : corde, treuil ${cfg.treuil} px/s`;
   Object.assign(monde.cfg, cfg);
-  try { localStorage.setItem('orbite-bac-cfg4', JSON.stringify(cfg)); } catch {}
+  try { localStorage.setItem('orbite-bac-cfg5', JSON.stringify(cfg)); } catch {}
 }
 const choisir = (cle, val) => () => { if (monde.prise) { lacher(monde); tenir = false; } cfg[cle] = val; syncReglages(); };
 $('a-orb').addEventListener('click', choisir('action', 'orbite'));
@@ -415,6 +443,7 @@ $('a-corde').addEventListener('click', choisir('action', 'corde'));
 $('c-reb').addEventListener('click', choisir('choc', 'rebond'));
 $('c-gli').addEventListener('click', choisir('choc', 'glisse'));
 $('s-portee').addEventListener('input', (e) => { cfg.portee = +e.target.value; syncReglages(); });
+$('s-loin').addEventListener('input', (e) => { cfg.loin = +e.target.value; syncReglages(); });
 $('s-k').addEventListener('input', (e) => { cfg.k = +e.target.value; syncReglages(); });
 $('s-tr').addEventListener('input', (e) => { cfg.treuil = +e.target.value; syncReglages(); });
 $('s-pred').addEventListener('change', (e) => { voirPred = e.target.checked; });

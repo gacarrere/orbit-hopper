@@ -94,11 +94,11 @@ for (const choc of ['rebond', 'glisse']) {
   note(pire < 0.5, 'Trajectoire prédite = trajectoire réelle (22 lâchers, 1,6 s)', `écart max ${pire.toFixed(3).replace('.', ',')} px`);
 }
 
-// 7. Orbite imposée : continuité à l'appui, orbite exacte, forme selon l'angle, jamais sous la surface
+// 7. Orbite imposée (Kepler pur, loin = 1) : continuité à l'appui, orbite exacte, forme selon l'angle, jamais sous la surface
 {
   let saut = 0, ecartR = 0, ecartE = 0, sous = 0, sens = 0, cercles = 0, n = 0;
   for (const taille of ['distance', 'vitesse']) for (let i = 0; i < 400; i++) {
-    const m = seule({ action: 'orbite', taille }); const p = m.planetes[0];
+    const m = seule({ action: 'orbite', taille, loin: 1 }); const p = m.planetes[0];
     const ang = (i / 400) * 2 * Math.PI, d = (1.3 + (i % 9) * 0.8) * p.R, v = 80 + (i % 13) * 40, dir = ((i * 37) % 360) * Math.PI / 180;
     m.joueur.x = Math.cos(ang) * d; m.joueur.y = Math.sin(ang) * d; m.joueur.vx = Math.cos(dir) * v; m.joueur.vy = Math.sin(dir) * v;
     const x0 = m.joueur.x, y0 = m.joueur.y, h0 = x0 * m.joueur.vy - y0 * m.joueur.vx;
@@ -117,6 +117,33 @@ for (const choc of ['rebond', 'glisse']) {
   note(ecartE < 1e-9 && !ecartR, 'Orbite imposée : trajectoire = ellipse calculée (énergie de Kepler)', `écart ${ecartE.toExponential(1)}`);
   note(sous === 0 && sens === 0, 'Orbite imposée : jamais sous la surface, sens de rotation gardé', `${sous} sous la surface, ${sens} sens inversés`);
   note(cercles === 3, 'Arrivée perpendiculaire = orbite ronde', `${cercles} / 3`);
+}
+
+// 7 bis. Ralentissement au loin adouci (loin < 1) : même ovale, vitesse = v_accroche·(v_Kepler/v_accroche)^loin,
+//        durée du tour conforme à celle annoncée, et écart de vitesse loin/près = celui de Kepler à la puissance loin.
+for (const loin of [0.5, 0]) {
+  let horsOvale = 0, ecartV = 0, ecartT = 0, n = 0; const rap = [];
+  for (let i = 0; i < 60; i++) {
+    const m = seule({ action: 'orbite', loin }); const p = m.planetes[0];
+    const ang = (i / 60) * 2 * Math.PI, d = (2 + (i % 7) * 2.5) * p.R, v = 120 + (i % 5) * 60, dir = ang + Math.PI / 2 + 0.2 + (i % 4) * 0.25;
+    m.joueur.x = Math.cos(ang) * d; m.joueur.y = Math.sin(ang) * d; m.joueur.vx = Math.cos(dir) * v; m.joueur.vy = Math.sin(dir) * v;
+    P.appuyer(m); const o = m.prise; n++;
+    const b = o.a * Math.sqrt(1 - o.e * o.e), cw = Math.cos(o.w), sw = Math.sin(o.w);
+    let tour = 0, angPrec = Math.atan2(m.joueur.y, m.joueur.x), tFin = NaN, vmin = Infinity, vmax = 0;
+    for (let t = 0; t < o.periode * 1.2 + 1; t += DT) {
+      P.pas(m); if (!m.prise) break;
+      const X = m.joueur.x - p.x, Y = o.sens * (m.joueur.y - p.y), xp = X * cw + Y * sw, yp = -X * sw + Y * cw;
+      horsOvale = Math.max(horsOvale, Math.abs(((xp + o.a * o.e) / o.a) ** 2 + (yp / b) ** 2 - 1));
+      const r = Math.hypot(X, Y), vk = Math.sqrt(o.K * (2 / r - 1 / o.a)), vAtt = o.vRef * (vk / o.vRef) ** loin, vv = P.vitesse(m);
+      ecartV = Math.max(ecartV, Math.abs(vv / vAtt - 1)); vmin = Math.min(vmin, vv); vmax = Math.max(vmax, vv);
+      const an = Math.atan2(m.joueur.y, m.joueur.x); let da = an - angPrec; da -= 2 * Math.PI * Math.round(da / (2 * Math.PI)); tour += Math.abs(da); angPrec = an;
+      if (tour >= 2 * Math.PI && !Number.isFinite(tFin)) tFin = m.t;
+    }
+    if (Number.isFinite(tFin)) ecartT = Math.max(ecartT, Math.abs(tFin / o.periode - 1));
+    if (o.e > 0.5) rap.push(`${(vmin / vmax).toFixed(2).replace('.', ',')} (Kepler ${((1 - o.e) / (1 + o.e)).toFixed(2).replace('.', ',')})`);
+  }
+  note(horsOvale < 1e-6 && ecartV < 1e-6 && ecartT < 5e-3, `Ralentissement au loin ${Math.round(loin * 100)} % : même ovale, loi de vitesse, durée du tour`,
+    `${n} orbites · hors ovale ${horsOvale.toExponential(1)} · vitesse ${pct(ecartV)} · tour ${pct(ecartT)} · vitesse loin/près ex. ${rap.slice(0, 2).join(', ')}`);
 }
 
 // 8. Portée de l'accroche : zones où l'on ne peut rien accrocher (3 mondes)
@@ -250,7 +277,7 @@ lignes.push('', '— Cible (joueur idéal, mondes 1 et 2, 6 cibles successives c
   const dC = (m, q) => Math.hypot(q.x - m.cible.x, q.y - m.cible.y);
   // Un saut « idéal » : on essaie tous les instants de lâcher sur un tour, on garde celui qui mène le plus près de la cible.
   function saut(m) {
-    const o = m.prise, depuis = o.p, periode = 2 * Math.PI / o.n, f0 = photo(m);
+    const o = m.prise, depuis = o.p, periode = o.periode, f0 = photo(m);
     let best = null; const sc = [];
     for (let tau = 0; tau < periode; tau += 0.04) {
       remettre(m, f0);
