@@ -8,9 +8,9 @@ import path from 'node:path';
 
 const html = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'bac-a-sable.html'), 'utf8');
 const code = html.slice(html.indexOf('// <physique>'), html.indexOf('// </physique>'));
-const ctx = { Math, Float64Array, Object, Infinity, NaN, Number, Set };
+const ctx = { Math, Float64Array, Object, Infinity, NaN, Number, Set, Map };
 vm.createContext(ctx);
-vm.runInContext(code + '\nglobalThis.P = { CIBLE, PHYS, creerMonde, planete, pas, appuyer, lacher, energie, potentiel, vitesse, distance, revenir, prediction, pointOrbite, planeteProche };', ctx);
+vm.runInContext(code + '\nglobalThis.P = { CIBLE, MONDE, choisirCible, actualiserMonde, PHYS, creerMonde, planete, pas, appuyer, lacher, energie, potentiel, vitesse, distance, revenir, prediction, pointOrbite, planeteProche };', ctx);
 const P = ctx.P;
 const DT = P.PHYS.dt;
 
@@ -151,12 +151,39 @@ for (const loin of [0.5, 0]) {
   const res = []; let pire = 0;
   for (const seed of [1, 2, 3]) {
     const m = P.creerMonde(seed); let hors = 0, n = 0;
-    for (let x = -2200; x <= 2200; x += 40) for (let y = -2200; y <= 2200; y += 40) {
-      if (Math.hypot(x, y) > 2200) continue; n++; m.joueur.x = x; m.joueur.y = y; if (!P.planeteProche(m)) hors++;
+    for (let x = -8000; x <= 8000; x += 80) for (let y = -8000; y <= 8000; y += 80) {
+      n++; m.joueur.x = x; m.joueur.y = y; P.actualiserMonde(m); if (!P.planeteProche(m)) hors++;
     }
     pire = Math.max(pire, hors / n); res.push(`${Math.round(100 * hors / n)} %`);
   }
-  note(pire < 0.1, `Accroche à ${P.creerMonde(1).cfg.portee} rayons : zones où l'on ne peut rien accrocher`, res.join(' / '));
+  note(pire < 0.1, `Accroche à ${P.creerMonde(1).cfg.portee} rayons : zones mortes (carré de 16 000 px)`, res.join(' / '));
+}
+
+// 8 bis. Monde sans bord : espacement garanti partout, et la cible trouve toujours une planète dans sa fourchette
+{
+  let tropPres = 0, paires = 0, sansCible = 0, deborde = 0, loinMax = 0; const pp = [];
+  for (const seed of [1, 2, 3]) {
+    const m = P.creerMonde(seed);
+    for (let i = -12; i <= 12; i++) for (let j = -12; j <= 12; j++) {
+      m.joueur.x = i * 800; m.joueur.y = j * 800; P.actualiserMonde(m);
+      const a = m.planetes[0]; let best = Infinity;
+      for (const b of m.planetes) { if (b === a) continue; const d = Math.hypot(a.x - b.x, a.y - b.y); best = Math.min(best, d);
+        paires++; if (d < Math.max(3 * a.R + 9 * b.R, 3 * b.R + 9 * a.R) + 20) tropPres++; }
+      pp.push(best);
+    }
+    // 60 cibles d'affilée, en se téléportant sur chacune
+    let ici = m.p0;
+    for (let k = 0; k < 60; k++) {
+      const c = m.cible, d = Math.hypot(c.x - ici.x, c.y - ici.y);
+      if (d < P.CIBLE.min || d > P.CIBLE.max) { sansCible++; deborde = Math.max(deborde, P.CIBLE.min - d, d - P.CIBLE.max); }
+      m.joueur.x = c.x; m.joueur.y = c.y - 3 * c.R; P.actualiserMonde(m); m.visitees.add(c); ici = c; m.cible = P.choisirCible(m, c);
+      loinMax = Math.max(loinMax, Math.hypot(c.x, c.y));
+    }
+  }
+  pp.sort((a, b) => a - b);
+  note(tropPres === 0, `Monde sans bord, 3 × 625 cases : espacement des planètes respecté`, `${tropPres} paires trop proches sur ${paires} · plus proche voisine : min ${Math.round(pp[0])}, médiane ${Math.round(pp[pp.length >> 1])}, max ${Math.round(pp.at(-1))} px`);
+  // Si toutes les planètes de la fourchette sont déjà atteintes, on prend la plus proche de la fourchette.
+  note(sansCible <= 5 && deborde < 300, `Monde sans bord : 3 × 60 cibles d'affilée dans ${P.CIBLE.min}–${P.CIBLE.max} px`, `${180 - sansCible}/180 dans la fourchette, les autres à ${Math.round(deborde)} px au plus · jusqu'à ${Math.round(loinMax)} px du départ`);
 }
 
 // 9. S'accrocher ne ralentit jamais (orbite imposée, mode distance)
@@ -174,7 +201,7 @@ for (const loin of [0.5, 0]) {
 {
   let stables = 0;
   for (let s = 1; s <= 100; s++) {
-    const m = P.creerMonde(s); const p = m.planetes[0]; let mn = Infinity, mx = 0;
+    const m = P.creerMonde(s); const p = m.p0; let mn = Infinity, mx = 0;
     for (let t = 0; t < 60; t += DT) { P.pas(m); const r = P.distance(m, p); mn = Math.min(mn, r); mx = Math.max(mx, r); }
     if (mn > 0.98 * 3 * p.R && mx < 1.02 * 3 * p.R) stables++;
   }
@@ -215,8 +242,8 @@ for (const [nom, cfg] of modes) {
       const m = P.creerMonde(1, cfg); run(m, attente); P.appuyer(m); run(m, tenue); P.lacher(m); essais++;
       for (let t = 0; t < 6; t += DT) {
         P.pas(m);
-        const cible = m.planetes.findIndex((p, i) => i > 0 && P.distance(m, p) < 3 * p.R);
-        if (cible > 0) { atteintes.set(cible, (atteintes.get(cible) || 0) + 1); break; }
+        const cible = m.planetes.find((p) => p !== m.p0 && P.distance(m, p) < 3 * p.R);
+        if (cible) { const cle = cible.x + "," + cible.y; atteintes.set(cle, (atteintes.get(cle) || 0) + 1); break; }
       }
     }
   }

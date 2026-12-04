@@ -90,23 +90,51 @@ function rngGraine(seed) {
 }
 function planete(x, y, R, teinte) { return { x, y, R, mu: masse(R), teinte }; }
 
-// Monde : planètes fixes. Espacement choisi pour que l'orbite à 3 rayons de chaque planète
-// soit hors de portée de toutes les autres (elle reste donc parfaitement stable).
-function creerMonde(seed = 1, cfg = {}, planetes = null) {
-  const rnd = rngGraine(seed);
-  if (!planetes) {
-    planetes = [planete(0, 0, 30, 200)];
-    for (let essai = 0; planetes.length < 28 && essai < 6000; essai++) {
-      const R = 18 + rnd() * 30, ang = rnd() * 2 * Math.PI, d = Math.sqrt(rnd()) * 2400;
-      const x = Math.cos(ang) * d, y = Math.sin(ang) * d;
-      const libre = planetes.every((q) => Math.hypot(q.x - x, q.y - y) >= Math.max(3 * q.R + 9 * R, 3 * R + 9 * q.R) + 20);
-      if (libre) planetes.push(planete(x, y, R, Math.floor(rnd() * 360)));
-    }
+// Monde sans bord : l'espace est découpé en cases de MONDE.case px, une planète par case, créée
+// à la demande et toujours la même pour une graine donnée. Dans chaque case, la planète de rayon R
+// reste à au moins 9R + 10 px du bord : deux planètes voisines sont donc à au moins 9R + 9R' + 20 px,
+// ce qui garde l'orbite à 3 rayons de chacune hors de portée de toutes les autres (elle reste stable).
+// Seules les planètes des cases proches du joueur (MONDE.voisinage cases autour) sont actives.
+const MONDE = { case: 800, voisinage: 3, rMin: 18, rMax: 43 };
+function hachage(seed, i, j) {
+  let h = (seed * 374761393 + i * 668265263 + j * 2147483647) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177); return (h ^ (h >>> 16)) >>> 0;
+}
+function planeteCase(m, i, j) {
+  const cle = i + ',' + j;
+  let p = m.cases.get(cle);
+  if (p) return p;
+  const C = MONDE.case;
+  if (i === 0 && j === 0) p = planete(0, 0, 30, 200); // planète de départ
+  else {
+    const rnd = rngGraine(hachage(m.seed, i, j));
+    const R = MONDE.rMin + rnd() * (MONDE.rMax - MONDE.rMin), marge = 9 * R + 10, jeu = C - 2 * marge;
+    p = planete(i * C - C / 2 + marge + rnd() * jeu, j * C - C / 2 + marge + rnd() * jeu, R, Math.floor(rnd() * 360));
   }
-  const p0 = planetes[0], r0 = 3 * p0.R;
-  const joueur = { x: p0.x, y: p0.y - r0, vx: Math.sqrt(p0.mu / r0), vy: 0 };
-  const m = { planetes, joueur, depart: { ...joueur }, prise: null, t: 0, chocs: 0, cfg: { ...CFG_DEF, ...cfg },
-    cible: null, visitees: new Set([p0]), sauts: 0, atteintes: [], rndCible: rngGraine(seed * 31 + 5) };
+  m.cases.set(cle, p);
+  return p;
+}
+// Met à jour les planètes actives quand le joueur change de case.
+function actualiserMonde(m) {
+  if (!m.cases) return;
+  const C = MONDE.case, ci = Math.round(m.joueur.x / C), cj = Math.round(m.joueur.y / C);
+  if (ci === m.ci && cj === m.cj) return;
+  m.ci = ci; m.cj = cj; const v = MONDE.voisinage, L = [];
+  for (let d = 0; d <= v; d++) for (let i = ci - d; i <= ci + d; i++) for (let j = cj - d; j <= cj + d; j++)
+    if (Math.max(Math.abs(i - ci), Math.abs(j - cj)) === d) L.push(planeteCase(m, i, j)); // la case du joueur d'abord
+  m.planetes = L;
+}
+
+// planetes fourni : monde fixe (tests) ; sinon monde sans bord.
+function creerMonde(seed = 1, cfg = {}, planetes = null) {
+  const m = { seed, planetes: planetes || [], cases: planetes ? null : new Map(), ci: NaN, cj: NaN,
+    prise: null, t: 0, chocs: 0, cfg: { ...CFG_DEF, ...cfg }, sauts: 0, atteintes: [], rndCible: rngGraine(seed * 31 + 5) };
+  const p0 = planetes ? planetes[0] : planeteCase(m, 0, 0), r0 = 3 * p0.R;
+  m.p0 = p0;
+  m.joueur = { x: p0.x, y: p0.y - r0, vx: Math.sqrt(p0.mu / r0), vy: 0 };
+  m.depart = { ...m.joueur };
+  actualiserMonde(m);
+  m.visitees = new Set([p0]);
   m.cible = choisirCible(m, p0);
   return m;
 }
@@ -274,6 +302,7 @@ function collisions(m) {
 
 // Verlet vitesse : l'énergie dérive très peu, même sur de longues orbites.
 function pas(m, dt = PHYS.dt) {
+  actualiserMonde(m);
   if (m.prise && m.prise.mode === 'orbite') {
     m.prise.tau += dt; suivreOrbite(m, dt);
     // Si l'orbite traverse une autre planète, elle se casse : on repart en vol libre.
@@ -341,7 +370,7 @@ function energie(m) {
   return E;
 }
 
-function revenir(m) { Object.assign(m.joueur, m.depart); m.prise = null; }
+function revenir(m) { Object.assign(m.joueur, m.depart); m.prise = null; actualiserMonde(m); }
 
 // Trajectoire en vol libre si l'on lâchait maintenant (s'arrête au premier contact).
 function prediction(m, duree = 1.6, dt = PHYS.dt) {
@@ -354,6 +383,7 @@ function prediction(m, duree = 1.6, dt = PHYS.dt) {
     pts.push(m.joueur.x, m.joueur.y);
   }
   Object.assign(m.joueur, sauve.j); m.prise = sauve.prise; m.t = sauve.t; m.chocs = sauve.chocs;
+  actualiserMonde(m);
   return pts;
 }
 // </physique>
