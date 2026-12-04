@@ -10,7 +10,7 @@ const html = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pat
 const code = html.slice(html.indexOf('// <physique>'), html.indexOf('// </physique>'));
 const ctx = { Math, Float64Array, Object, Infinity, NaN, Number, Set, Map };
 vm.createContext(ctx);
-vm.runInContext(code + '\nglobalThis.P = { CIBLE, MONDE, choisirCible, actualiserMonde, PHYS, creerMonde, planete, pas, appuyer, lacher, energie, potentiel, vitesse, distance, revenir, prediction, pointOrbite, planeteProche };', ctx);
+vm.runInContext(code + '\nglobalThis.P = { CIBLE, MONDE, choisirCible, actualiserMonde, planetesZone, PHYS, creerMonde, planete, pas, appuyer, lacher, energie, potentiel, vitesse, distance, revenir, prediction, pointOrbite, planeteProche };', ctx);
 const P = ctx.P;
 const DT = P.PHYS.dt;
 
@@ -161,15 +161,16 @@ for (const loin of [0.5, 0]) {
 
 // 8 bis. Monde sans bord : espacement garanti partout, et la cible trouve toujours une planète dans sa fourchette
 {
-  let tropPres = 0, paires = 0, sansCible = 0, deborde = 0, loinMax = 0; const pp = [];
+  let tropPres = 0, paires = 0, sansCible = 0, deborde = 0, loinMax = 0, nb = 0; const pp = [];
   for (const seed of [1, 2, 3]) {
-    const m = P.creerMonde(seed);
-    for (let i = -12; i <= 12; i++) for (let j = -12; j <= 12; j++) {
-      m.joueur.x = i * 800; m.joueur.y = j * 800; P.actualiserMonde(m);
-      const a = m.planetes[0]; let best = Infinity;
-      for (const b of m.planetes) { if (b === a) continue; const d = Math.hypot(a.x - b.x, a.y - b.y); best = Math.min(best, d);
+    const m = P.creerMonde(seed); const tous = [];
+    for (let i = -8; i <= 8; i++) for (let j = -8; j <= 8; j++) tous.push(...P.planetesZone(m, i, j));
+    nb += tous.length;
+    for (const a of tous) {
+      let best = Infinity;
+      for (const b of tous) { if (b === a) continue; const d = Math.hypot(a.x - b.x, a.y - b.y); if (d > 1500) continue; best = Math.min(best, d);
         paires++; if (d < Math.max(3 * a.R + 9 * b.R, 3 * b.R + 9 * a.R) + 20) tropPres++; }
-      pp.push(best);
+      if (Math.abs(a.x) < 7500 && Math.abs(a.y) < 7500) pp.push(best);
     }
     // 60 cibles d'affilée, en se téléportant sur chacune
     let ici = m.p0;
@@ -181,7 +182,7 @@ for (const loin of [0.5, 0]) {
     }
   }
   pp.sort((a, b) => a - b);
-  note(tropPres === 0, `Monde sans bord, 3 × 625 cases : espacement des planètes respecté`, `${tropPres} paires trop proches sur ${paires} · plus proche voisine : min ${Math.round(pp[0])}, médiane ${Math.round(pp[pp.length >> 1])}, max ${Math.round(pp.at(-1))} px`);
+  note(tropPres === 0, `Monde sans bord, 3 × 289 zones (${nb} planètes) : espacement respecté`, `${tropPres} paires trop proches sur ${paires} · plus proche voisine : min ${Math.round(pp[0])}, quart ${Math.round(pp[pp.length >> 2])}, médiane ${Math.round(pp[pp.length >> 1])}, trois quarts ${Math.round(pp[(3 * pp.length) >> 2])}, max ${Math.round(pp.at(-1))} px`);
   // Si toutes les planètes de la fourchette sont déjà atteintes, on prend la plus proche de la fourchette.
   note(sansCible <= 5 && deborde < 300, `Monde sans bord : 3 × 60 cibles d'affilée dans ${P.CIBLE.min}–${P.CIBLE.max} px`, `${180 - sansCible}/180 dans la fourchette, les autres à ${Math.round(deborde)} px au plus · jusqu'à ${Math.round(loinMax)} px du départ`);
 }
