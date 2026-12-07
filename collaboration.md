@@ -1,6 +1,8 @@
-# Orbite : rapport de collaboration (1er au 3 décembre 2026)
+# Orbite : rapport de collaboration (1er au 7 décembre 2026)
 
 Ce document résume tout le travail fait ensemble : la mise en place du dépôt, la revue des idées, et surtout la conception de la gravité du jeu, devenu « Orbite ». Il doit permettre de reprendre sans rien perdre, même dans un nouvel environnement.
+
+> **Passation (7 décembre)** : le travail le plus récent est sur la branche **`claude/magical-noether-ieb4zc`**, pas sur `main` ni `conception-orbite`. L'état de référence est **`prototypes/bac-a-sable.html`** (jouable, validé par l'utilisateur), vérifié par **`prototypes/bac-a-sable-banc.mjs`** (23/23). Lire d'abord la section 8 bis (jour 3 et suivants), puis la section 9. Les prototypes `orbite-jeu.html` (v2 « Fronde ») et antérieurs sont de l'historique.
 
 ---
 
@@ -28,7 +30,8 @@ Ce document résume tout le travail fait ensemble : la mise en place du dépôt,
 |---|---|
 | `main` | Jeu d'origine « Orbit Hopper » (montée verticale), poussé et déployé. |
 | `outillage-lint-e2e` | ESLint + tests de bout en bout Playwright dans la CI. Poussée. **Résultat de la CI jamais vérifié.** Playwright n'a jamais tourné en local (installation des dépendances système via sudo refusée). |
-| `conception-orbite` | Cette branche : ce rapport + tous les prototypes de gravité dans `prototypes/`. **À pousser.** |
+| `conception-orbite` | Ce rapport + les prototypes de gravité des jours 1 et 2. Poussée. |
+| `claude/magical-noether-ieb4zc` | Part de `conception-orbite` (+14 commits) : bac à sable de gravité (jours 3 à 7), banc, rapport à jour. **Branche de référence, jamais fusionnée.** |
 
 ---
 
@@ -252,29 +255,25 @@ Mesures : densité 1,48 planète par million de px² (ancien monde 1,55) ; 0 pai
 
 ## 9. Ce qui reste à faire
 
-### Immédiat
-1. **Ton verdict sur la v2**, avec trois questions :
-   - Est-ce que je vais où je veux ?
-   - Est-ce que la plongée est satisfaisante ?
-   - Est-ce que je comprends pourquoi j'accélère ?
-2. Risques connus de la v2 :
-   - Rotation très rapide en rasant (~1 200 °/s, environ 430 °/s perçus avec le ralenti).
-   - Onde probablement trop lente : à recaler sur les nouvelles vitesses.
-   - Jamais testée dans un vrai navigateur par Claude.
-   - Étoiles non placées par simulation ; pas de missions.
+### État au 7 décembre (bac à sable, `prototypes/bac-a-sable.html`)
+- Tenir = orbite imposée (ellipse de Kepler qui passe par la position, forme selon l'angle d'arrivée), attraction ×2,5, accroche jusqu'à 20 rayons, s'accrocher ne ralentit jamais, « ralentissement au loin » à 50 %.
+- Planète cible (anneau jaune, flèche hors écran), à 1 000–1 600 px de la précédente ; pas de score, pas de chrono, pas de menace (choix de l'utilisateur : le score est peut-être hors sujet pour toujours).
+- Monde sans bord, sans grille (tirage séquentiel au hasard par zones de 1 000 px).
+- Verdict de l'utilisateur : « carrément jouable ».
 
-### Plan de conception (document du 2 décembre, à mettre à jour : les règles 2, 4 et 5 datent d'avant la fronde)
-- **Phase 0** : porter le modèle dans `src/physics.ts` avec des tests Vitest qui reprennent les invariants du banc.
-- **Phase 1** : bac à sable jugé par toi sur les trois questions (c'est l'étape actuelle).
-- **Phase 2** : obstacles et variété (trous noirs, tailles de planètes).
-- **Phase 3** : score et missions (multiplicateur de vitesse, frôlements, combo, étoiles, onde). Cible : une partie de 2 à 5 minutes.
-- **Phase 4** : sensations : particules, « dopamine » visuelle, sons Web Audio, vibration, écran de fin avec le trajet. Cible : pas d'image sous 55 i/s sur un téléphone moyen.
-- **Phase 5** : intégration dans le dépôt (branche `orbite`, remplacement de l'ancien jeu, tests e2e, README, titre « Orbite »), CI verte, tu pousses et fusionnes.
+### Questions ouvertes, à traiter une par une (règle de l'utilisateur : un seul changement à la fois, comparé à l'état précédent)
+1. **Vitesse ressentie comme aléatoire** : on gagne (×1,47) en lâchant au point proche d'un ovale, on perd (×0,64) au point lointain, et les facteurs se multiplient d'un saut à l'autre. Rien n'indique au joueur le bon moment. Piste non validée : un repère visuel du point proche.
+2. **Orbites longues** : l'essentiel de la durée vient de la taille de l'orbite (accroche à 20 rayons : tour de 17 à 20 s), pas seulement du ralentissement au loin. L'utilisateur a **refusé** le plafonnement de la durée du tour.
+3. 96 % des orbites sont ovales ; fréquence des orbites cassées (qui traversent une autre planète) jamais mesurée.
+4. Le banc prend ~4 min (joueur idéal) : à accélérer si on l'utilise souvent.
+
+### Ensuite (seulement quand le contrôle est jugé bon)
+- Porter la physique du bac à sable dans `src/` (TypeScript) avec des tests Vitest qui reprennent ceux du banc, remplacer l'ancien jeu sur GitHub Pages, fusionner `outillage-lint-e2e` (CI jamais vérifiée).
+- Score, menace, habillage : hors plan pour l'instant.
 
 ### Dépôt
-- Vérifier la CI de `outillage-lint-e2e` sur GitHub (onglet Actions), puis la fusionner.
-- Renommer le dépôt sur GitHub (Settings → Repository name → `orbite`), puis dans le clone local :
-  `git remote set-url origin https://github.com/gacarrere/orbite.git`
+- Le dépôt change d'organisation (annoncé le 7 décembre) : mettre à jour les URL de la section 11.
+- Bug connu non corrigé dans `prototypes/orbite-jeu.html` : les calques `.ov` / `.set` écrasent l'attribut `hidden` (corrigé dans le bac à sable par `[hidden]{display:none!important}`).
 
 ---
 
@@ -283,7 +282,8 @@ Mesures : densité 1,48 planète par million de px² (ancien monde 1,55) ; 0 pai
 | Quoi | Lien |
 |---|---|
 | Jeu en ligne (ancien concept) | https://gacarrere.github.io/orbit-hopper/ |
-| Prototype jouable Orbite v2 | https://claude.ai/artifact/Fh8LWqz45CsW6AyDwVUAoc |
+| **Bac à sable de gravité (état de référence)** | https://claude.ai/artifact/XLYiML8ZTeZBZ2c9qhBf5m |
+| Prototype jouable Orbite v2 (historique) | https://claude.ai/artifact/Fh8LWqz45CsW6AyDwVUAoc |
 | Document de conception de la gravité | https://claude.ai/artifact/UXsZnYTnbmyv5GEAxwFD3a |
 | Prototype v5 (jour 1) | https://claude.ai/artifact/MQs5s944Ew7kEoEMCCmQcK |
 | Revue des propositions (tes avis) | https://claude.ai/artifact/BBHHDZQgjn6Vz33fNS5Rrz |
@@ -296,13 +296,14 @@ Les artefacts restent accessibles depuis claude.ai, même après la fermeture de
 ## 11. Reprendre dans un nouvel environnement
 
 ```bash
-git clone https://github.com/gacarrere/orbit-hopper.git
+git clone https://github.com/gacarrere/orbit-hopper.git   # adresse à changer après le transfert d'organisation
 cd orbit-hopper
 git config user.email "358741826+gacarrere@users.noreply.github.com"
-git switch conception-orbite
+git switch claude/magical-noether-ieb4zc
 npm ci
-npm test                                   # tests Vitest du jeu actuel
-node prototypes/jeu-bench.mjs prototypes/orbite-jeu.html   # banc du prototype Orbite
+npm test                                     # tests Vitest de l'ancien jeu (src/)
+node prototypes/bac-a-sable-banc.mjs         # banc du bac à sable, ~4 min, doit afficher 23 OK
 ```
 
-Pour jouer au prototype en local : ouvrir `prototypes/orbite-jeu.html` dans un navigateur.
+Pour jouer au bac à sable en local : ouvrir `prototypes/bac-a-sable.html` dans un navigateur (aucune dépendance).
+La physique est entre les marqueurs `// <physique>` et `// </physique>` du fichier HTML, sans accès au DOM : le banc l'extrait et l'exécute dans Node.
